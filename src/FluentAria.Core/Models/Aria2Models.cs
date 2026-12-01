@@ -8,7 +8,8 @@ public sealed record Aria2FileInfo(
     long Length,
     long CompletedLength,
     bool Selected,
-    IReadOnlyList<Aria2UriInfo> Uris);
+    IReadOnlyList<Aria2UriInfo> Uris,
+    string? Priority = null);
 
 public sealed record Aria2BittorrentInfo(
     string? Name,
@@ -125,6 +126,7 @@ public sealed class AddTaskOptions
     public string? SelectFile { get; set; }
     public bool PauseAfterAdd { get; set; }
     public List<string> ExtraHeaders { get; } = [];
+    public Dictionary<string, string> CustomOptions { get; } = new(StringComparer.Ordinal);
 }
 
 public sealed record TorrentFileEntry(int Index, string RelativePath, long Size, bool IsSelected = true);

@@ -8,7 +8,7 @@
     <FontFamily x:Key="AppMonospaceFontFamily">Cascadia Mono, Consolas</FontFamily>
 
     <x:Double x:Key="AppTextSize">14</x:Double>
-    <x:Double x:Key="SettingsPageMaxWidth">960</x:Double>
+    <x:Double x:Key="SettingsPageMaxWidth">1000</x:Double>
     <x:Double x:Key="SettingsControlMaxWidth">280</x:Double>
     <x:Double x:Key="SettingsCardSpacing">4</x:Double>
     <x:Double x:Key="SettingsGroupSpacing">28</x:Double>

@@ -1,84 +1,160 @@
 Add-Type -AssemblyName System.Drawing
+
 $root = Split-Path -Parent $PSScriptRoot
 $iconDir = Join-Path $root 'src\FluentAria.App\Assets\AppIcon'
 New-Item -ItemType Directory -Force -Path $iconDir | Out-Null
 
-function Draw-FluentAriaBitmap {
-    param([int]$sz)
+function New-RoundedRectPath {
+    param([float]$X, [float]$Y, [float]$Width, [float]$Height, [float]$Radius)
+    $d = [Math]::Min($Radius * 2.0, [Math]::Min($Width, $Height))
+    $path = [System.Drawing.Drawing2D.GraphicsPath]::new()
+    $path.AddArc($X, $Y, $d, $d, 180, 90)
+    $path.AddArc($X + $Width - $d, $Y, $d, $d, 270, 90)
+    $path.AddArc($X + $Width - $d, $Y + $Height - $d, $d, $d, 0, 90)
+    $path.AddArc($X, $Y + $Height - $d, $d, $d, 90, 90)
+    $path.CloseFigure()
+    return $path
+}
+
+function New-MasterIcon {
+    $sz = 1024
     $bmp = [System.Drawing.Bitmap]::new($sz, $sz, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
     $g = [System.Drawing.Graphics]::FromImage($bmp)
-    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::AntiAlias
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+    $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
     $g.Clear([System.Drawing.Color]::Transparent)
 
-    [float]$pad = $sz * 0.06
+    # Windows 11 smooth squircle base
+    [float]$pad = 64
     [float]$w = $sz - 2 * $pad
-    [float]$r = $sz * 0.24
-    $path = [System.Drawing.Drawing2D.GraphicsPath]::new()
-    $path.AddArc($pad, $pad, $r, $r, 180, 90)
-    $path.AddArc($pad + $w - $r, $pad, $r, $r, 270, 90)
-    $path.AddArc($pad + $w - $r, $pad + $w - $r, $r, $r, 0, 90)
-    $path.AddArc($pad, $pad + $w - $r, $r, $r, 90, 90)
-    $path.CloseFigure()
+    [float]$radius = 200
+    $squircle = New-RoundedRectPath -X $pad -Y $pad -Width $w -Height $w -Radius $radius
 
-    $p1 = [System.Drawing.PointF]::new($pad, $pad)
-    $p2 = [System.Drawing.PointF]::new($pad + $w, $pad + $w)
-    $brush = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
-        $p1, $p2,
-        [System.Drawing.Color]::FromArgb(255, 98, 205, 255),
-        [System.Drawing.Color]::FromArgb(255, 0, 95, 184))
-    $g.FillPath($brush, $path)
-
-    [float]$penW = [Math]::Max(1.5, $sz * 0.095)
-    $pen = [System.Drawing.Pen]::new([System.Drawing.Color]::White, $penW)
-    $pen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
-    $pen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
-    $pen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
-
-    [float]$cx = $sz * 0.5
-    $g.DrawLine($pen, $cx, [float]($sz * 0.25), $cx, [float]($sz * 0.62))
-    $pts = [System.Drawing.PointF[]]@(
-        [System.Drawing.PointF]::new([float]($sz * 0.33), [float]($sz * 0.48)),
-        [System.Drawing.PointF]::new($cx, [float]($sz * 0.64)),
-        [System.Drawing.PointF]::new([float]($sz * 0.67), [float]($sz * 0.48))
+    # Rich Fluent Azure gradient (#1890FF -> #005FB8)
+    $bgBrush = [System.Drawing.Drawing2D.LinearGradientBrush]::new(
+        [System.Drawing.PointF]::new($pad, $pad),
+        [System.Drawing.PointF]::new($pad + $w, $pad + $w),
+        [System.Drawing.Color]::FromArgb(255, 24, 144, 255),
+        [System.Drawing.Color]::FromArgb(255, 0, 95, 184)
     )
-    $g.DrawLines($pen, $pts)
-    $g.DrawLine($pen, [float]($sz * 0.28), [float]($sz * 0.76), [float]($sz * 0.72), [float]($sz * 0.76))
+    $g.FillPath($bgBrush, $squircle)
 
-    $pen.Dispose(); $brush.Dispose(); $path.Dispose(); $g.Dispose()
+    # Soft radial highlight clipped to squircle (seamless, no horizontal band)
+    $g.SetClip($squircle)
+    $glowPath = [System.Drawing.Drawing2D.GraphicsPath]::new()
+    $glowPath.AddEllipse($pad - $w * 0.15, $pad - $w * 0.35, $w * 1.3, $w * 1.1)
+    $sheenBrush = [System.Drawing.Drawing2D.PathGradientBrush]::new($glowPath)
+    $sheenBrush.CenterColor = [System.Drawing.Color]::FromArgb(52, 255, 255, 255)
+    $sheenBrush.SurroundColors = [System.Drawing.Color[]]@([System.Drawing.Color]::FromArgb(0, 255, 255, 255))
+    $g.FillPath($sheenBrush, $glowPath)
+    $glowPath.Dispose()
+    $g.ResetClip()
+
+    # Subtle top-edge highlight rim
+    $rimPen = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(64, 255, 255, 255), 4.0)
+    $rimPath = New-RoundedRectPath -X ($pad + 2) -Y ($pad + 2) -Width ($w - 4) -Height ($w - 4) -Radius ($radius - 2)
+    $g.DrawPath($rimPen, $rimPath)
+
+    # Soft shadow under glyph for subtle depth
+    [float]$cx = $sz * 0.5
+    [float]$shadowOffset = 14
+    $shadowPen = [System.Drawing.Pen]::new([System.Drawing.Color]::FromArgb(45, 0, 32, 74), 84.0)
+    $shadowPen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $shadowPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $shadowPen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
+
+    $g.DrawLine($shadowPen, $cx, [float](258 + $shadowOffset), $cx, [float](604 + $shadowOffset))
+    $shadowChevron = [System.Drawing.PointF[]]@(
+        [System.Drawing.PointF]::new([float]338, [float](458 + $shadowOffset)),
+        [System.Drawing.PointF]::new($cx, [float](614 + $shadowOffset)),
+        [System.Drawing.PointF]::new([float]686, [float](458 + $shadowOffset))
+    )
+    $g.DrawLines($shadowPen, $shadowChevron)
+    $shadowTray = New-RoundedRectPath -X 290 -Y (716 + $shadowOffset) -Width 444 -Height 64 -Radius 32
+    $shadowTrayBrush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(45, 0, 32, 74))
+    $g.FillPath($shadowTrayBrush, $shadowTray)
+
+    # Crisp centered white download arrow + sleek rounded tray bar
+    $glyphPen = [System.Drawing.Pen]::new([System.Drawing.Color]::White, 84.0)
+    $glyphPen.StartCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $glyphPen.EndCap = [System.Drawing.Drawing2D.LineCap]::Round
+    $glyphPen.LineJoin = [System.Drawing.Drawing2D.LineJoin]::Round
+
+    $g.DrawLine($glyphPen, $cx, [float]258, $cx, [float]604)
+    $chevron = [System.Drawing.PointF[]]@(
+        [System.Drawing.PointF]::new([float]338, [float]458),
+        [System.Drawing.PointF]::new($cx, [float]614),
+        [System.Drawing.PointF]::new([float]686, [float]458)
+    )
+    $g.DrawLines($glyphPen, $chevron)
+
+    $trayPath = New-RoundedRectPath -X 290 -Y 716 -Width 444 -Height 64 -Radius 32
+    $trayBrush = [System.Drawing.SolidBrush]::new([System.Drawing.Color]::FromArgb(245, 255, 255, 255))
+    $g.FillPath($trayBrush, $trayPath)
+
+    $trayBrush.Dispose(); $trayPath.Dispose()
+    $glyphPen.Dispose()
+    $shadowTrayBrush.Dispose(); $shadowTray.Dispose(); $shadowPen.Dispose()
+    $rimPen.Dispose(); $rimPath.Dispose()
+    $sheenBrush.Dispose(); $bgBrush.Dispose(); $squircle.Dispose()
+    $g.Dispose()
     return $bmp
 }
 
-$b48 = Draw-FluentAriaBitmap 48
-$b48.Save((Join-Path $iconDir 'app-48.png'), [System.Drawing.Imaging.ImageFormat]::Png)
-$b48.Dispose()
-
-$b256 = Draw-FluentAriaBitmap 256
-$b256.Save((Join-Path $iconDir 'app-256.png'), [System.Drawing.Imaging.ImageFormat]::Png)
-$b256.Dispose()
-
-$sizes = @(16, 20, 24, 32, 48, 256)
-$entries = [System.Collections.Generic.List[object]]::new()
-foreach ($s in $sizes) {
-    $b = Draw-FluentAriaBitmap $s
-    $ms = [System.IO.MemoryStream]::new()
-    $b.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
-    $entries.Add(@{ Size = $s; Bytes = $ms.ToArray() })
-    $ms.Dispose(); $b.Dispose()
+function Resize-IconBitmap {
+    param([System.Drawing.Bitmap]$Master, [int]$Size)
+    $dst = [System.Drawing.Bitmap]::new($Size, $Size, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $g = [System.Drawing.Graphics]::FromImage($dst)
+    $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+    $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+    $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+    $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
+    $g.Clear([System.Drawing.Color]::Transparent)
+    $g.DrawImage($Master, 0, 0, $Size, $Size)
+    $g.Dispose()
+    return $dst
 }
 
-$icoStream = [System.IO.File]::Create((Join-Path $iconDir 'app.ico'))
-$bw = [System.IO.BinaryWriter]::new($icoStream)
-$bw.Write([uint16]0); $bw.Write([uint16]1); $bw.Write([uint16]$entries.Count)
-$offset = 6 + 16 * $entries.Count
-foreach ($e in $entries) {
-    $sz = [int]$e.Size; $bytes = [byte[]]$e.Bytes
-    $bw.Write([byte]($sz -ge 256 ? 0 : $sz))
-    $bw.Write([byte]($sz -ge 256 ? 0 : $sz))
-    $bw.Write([byte]0); $bw.Write([byte]0)
-    $bw.Write([uint16]1); $bw.Write([uint16]32)
-    $bw.Write([uint32]$bytes.Length); $bw.Write([uint32]$offset)
-    $offset += $bytes.Length
+$master = New-MasterIcon
+try {
+    $b48 = Resize-IconBitmap -Master $master -Size 48
+    $b48.Save((Join-Path $iconDir 'app-48.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+    $b48.Dispose()
+
+    $b256 = Resize-IconBitmap -Master $master -Size 256
+    $b256.Save((Join-Path $iconDir 'app-256.png'), [System.Drawing.Imaging.ImageFormat]::Png)
+    $b256.Dispose()
+
+    $sizes = @(16, 20, 24, 32, 48, 256)
+    $entries = [System.Collections.Generic.List[object]]::new()
+    foreach ($s in $sizes) {
+        $b = Resize-IconBitmap -Master $master -Size $s
+        $ms = [System.IO.MemoryStream]::new()
+        $b.Save($ms, [System.Drawing.Imaging.ImageFormat]::Png)
+        $entries.Add(@{ Size = $s; Bytes = $ms.ToArray() })
+        $ms.Dispose()
+        $b.Dispose()
+    }
+
+    $icoStream = [System.IO.File]::Create((Join-Path $iconDir 'app.ico'))
+    $bw = [System.IO.BinaryWriter]::new($icoStream)
+    $bw.Write([uint16]0); $bw.Write([uint16]1); $bw.Write([uint16]$entries.Count)
+    $offset = 6 + 16 * $entries.Count
+    foreach ($e in $entries) {
+        $sz = [int]$e.Size; $bytes = [byte[]]$e.Bytes
+        $bw.Write([byte]($sz -ge 256 ? 0 : $sz))
+        $bw.Write([byte]($sz -ge 256 ? 0 : $sz))
+        $bw.Write([byte]0); $bw.Write([byte]0)
+        $bw.Write([uint16]1); $bw.Write([uint16]32)
+        $bw.Write([uint32]$bytes.Length); $bw.Write([uint32]$offset)
+        $offset += $bytes.Length
+    }
+    foreach ($e in $entries) { $bw.Write([byte[]]$e.Bytes) }
+    $bw.Dispose(); $icoStream.Dispose()
 }
-foreach ($e in $entries) { $bw.Write([byte[]]$e.Bytes) }
-$bw.Dispose(); $icoStream.Dispose()
-Write-Host "Generated app.ico, app-48.png, app-256.png"
+finally {
+    $master.Dispose()
+}
+
+Write-Host "Generated polished Windows 11 Fluent app.ico, app-48.png, app-256.png"

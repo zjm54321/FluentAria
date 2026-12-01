@@ -19,6 +19,14 @@ public sealed partial class AppSettingsViewModel : ObservableObject
 
     [ObservableProperty] private int _selectedThemeIndex;
     [ObservableProperty] private bool _reduceMotion;
+    [ObservableProperty] private double _pieceMapDisplayThreshold = 10240;
+
+    [ObservableProperty] private int _selectedTaskDisplayOrderIndex;
+    [ObservableProperty] private int _selectedTaskRefreshIntervalIndex = 1;
+    [ObservableProperty] private bool _navigateToDownloadingAfterCreate = true;
+    [ObservableProperty] private bool _confirmTaskRemoval = true;
+    [ObservableProperty] private bool _removeOldAfterRetry = true;
+    [ObservableProperty] private bool _copyWithFieldNamePrefix;
 
     [ObservableProperty] private bool _minimizeToTrayOnClose = true;
     [ObservableProperty] private bool _launchAtStartup;
@@ -26,6 +34,7 @@ public sealed partial class AppSettingsViewModel : ObservableObject
     [ObservableProperty] private bool _trimMemoryOnTrayHide = true;
 
     [ObservableProperty] private bool _preventSleepWhileDownloading = true;
+    [ObservableProperty] private string _keepAwakeStatusNote = "待命中";
     [ObservableProperty] private bool _enableToastNotifications = true;
     [ObservableProperty] private bool _enableCompletionSound = true;
     [ObservableProperty] private int _selectedSoundModeIndex;
@@ -63,8 +72,10 @@ public sealed partial class AppSettingsViewModel : ObservableObject
         Engine = engineStatusViewModel;
 
         EngineExecutablePath = _engineManager.EngineExecutablePath;
+        _powerService.KeepAwakeChanged += (_, _) => RefreshKeepAwakeStatusNote();
         LoadFromSettings(_settingsStore.Current);
         RefreshAssociationStatus();
+        RefreshKeepAwakeStatusNote();
     }
 
     public void LoadFromSettings(AppSettings s)
@@ -79,6 +90,30 @@ public sealed partial class AppSettingsViewModel : ObservableObject
                 _ => 0
             };
             ReduceMotion = s.ReduceMotion;
+            PieceMapDisplayThreshold = Math.Clamp(s.PieceMapDisplayThreshold, 512, 100000);
+
+            var orderField = (s.TaskDisplayOrder ?? "Default").Split(':')[0];
+            SelectedTaskDisplayOrderIndex = orderField switch
+            {
+                "Name" => 1,
+                "Size" => 2,
+                "Progress" => 3,
+                "Eta" => 4,
+                "DownloadSpeed" => 5,
+                "UploadSpeed" => 6,
+                _ => 0
+            };
+            SelectedTaskRefreshIntervalIndex = s.TaskRefreshIntervalMs switch
+            {
+                <= 500 => 0,
+                <= 1000 => 1,
+                <= 2000 => 2,
+                _ => 3
+            };
+            NavigateToDownloadingAfterCreate = s.NavigateToDownloadingAfterCreate;
+            ConfirmTaskRemoval = s.ConfirmTaskRemoval;
+            RemoveOldAfterRetry = s.RemoveOldAfterRetry;
+            CopyWithFieldNamePrefix = s.CopyWithFieldNamePrefix;
 
             MinimizeToTrayOnClose = s.MinimizeToTrayOnClose;
             LaunchAtStartup = _startupService.IsEnabled() || s.LaunchAtStartup;
@@ -105,6 +140,26 @@ public sealed partial class AppSettingsViewModel : ObservableObject
         {
             _loading = false;
         }
+        RefreshKeepAwakeStatusNote();
+    }
+
+    public void RefreshKeepAwakeStatusNote()
+    {
+        if (!PreventSleepWhileDownloading)
+        {
+            KeepAwakeStatusNote = "已关闭：下载期间系统将按正常电源计划进入睡眠。";
+        }
+        else if (_powerService.IsKeepingAwake)
+        {
+            var reason = string.IsNullOrWhiteSpace(_powerService.ActiveReason)
+                ? "检测到活动或排队下载任务"
+                : _powerService.ActiveReason;
+            KeepAwakeStatusNote = $"正在防休眠保活：{reason}";
+        }
+        else
+        {
+            KeepAwakeStatusNote = "已开启（待命中）：有活动或排队任务时自动阻止系统睡眠。";
+        }
     }
 
     partial void OnSelectedThemeIndexChanged(int value)
@@ -126,6 +181,78 @@ public sealed partial class AppSettingsViewModel : ObservableObject
         if (_loading) return;
         _settingsStore.Current.ReduceMotion = value;
         _themeService.ApplyTheme(_settingsStore.Current.Theme, value);
+        _ = SaveSettingsSilentlyAsync();
+    }
+
+    partial void OnPieceMapDisplayThresholdChanged(double value)
+    {
+        if (_loading) return;
+        _settingsStore.Current.PieceMapDisplayThreshold = Math.Clamp((int)Math.Round(value), 512, 100000);
+        _ = SaveSettingsSilentlyAsync();
+    }
+
+    partial void OnSelectedTaskDisplayOrderIndexChanged(int value)
+    {
+        if (_loading) return;
+        var field = value switch
+        {
+            1 => "Name",
+            2 => "Size",
+            3 => "Progress",
+            4 => "Eta",
+            5 => "DownloadSpeed",
+            6 => "UploadSpeed",
+            _ => "Default"
+        };
+        var parts = (_settingsStore.Current.TaskDisplayOrder ?? string.Empty).Split(':');
+        var hasSuffix = parts.Length > 1 &&
+                        (parts[1].Equals("Asc", StringComparison.OrdinalIgnoreCase) ||
+                         parts[1].Equals("Desc", StringComparison.OrdinalIgnoreCase));
+        var direction = hasSuffix
+            ? parts[1]
+            : (value is 2 or 3 or 5 or 6 ? "Desc" : "Asc");
+        _settingsStore.Current.TaskDisplayOrder = field == "Default" ? "Default" : $"{field}:{direction}";
+        _ = SaveSettingsSilentlyAsync();
+    }
+
+    partial void OnSelectedTaskRefreshIntervalIndexChanged(int value)
+    {
+        if (_loading) return;
+        _settingsStore.Current.TaskRefreshIntervalMs = value switch
+        {
+            0 => 500,
+            1 => 1000,
+            2 => 2000,
+            _ => 5000
+        };
+        _ = SaveSettingsSilentlyAsync();
+    }
+
+    partial void OnNavigateToDownloadingAfterCreateChanged(bool value)
+    {
+        if (_loading) return;
+        _settingsStore.Current.NavigateToDownloadingAfterCreate = value;
+        _ = SaveSettingsSilentlyAsync();
+    }
+
+    partial void OnConfirmTaskRemovalChanged(bool value)
+    {
+        if (_loading) return;
+        _settingsStore.Current.ConfirmTaskRemoval = value;
+        _ = SaveSettingsSilentlyAsync();
+    }
+
+    partial void OnRemoveOldAfterRetryChanged(bool value)
+    {
+        if (_loading) return;
+        _settingsStore.Current.RemoveOldAfterRetry = value;
+        _ = SaveSettingsSilentlyAsync();
+    }
+
+    partial void OnCopyWithFieldNamePrefixChanged(bool value)
+    {
+        if (_loading) return;
+        _settingsStore.Current.CopyWithFieldNamePrefix = value;
         _ = SaveSettingsSilentlyAsync();
     }
 
@@ -164,7 +291,8 @@ public sealed partial class AppSettingsViewModel : ObservableObject
     {
         if (_loading) return;
         _settingsStore.Current.PreventSleepWhileDownloading = value;
-        _powerService.UpdateDownloadActivity(Engine.ActiveCount > 0, value);
+        _powerService.UpdateDownloadActivity(Engine.ActiveCount, Engine.WaitingCount, value);
+        RefreshKeepAwakeStatusNote();
         _ = SaveSettingsSilentlyAsync();
     }
 

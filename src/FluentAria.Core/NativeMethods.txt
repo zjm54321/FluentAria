@@ -1,4 +1,9 @@
 SetThreadExecutionState
+PowerCreateRequest
+PowerSetRequest
+PowerClearRequest
+POWER_REQUEST_TYPE
+REASON_CONTEXT
 CreateJobObjectW
 SetInformationJobObject
 AssignProcessToJobObject

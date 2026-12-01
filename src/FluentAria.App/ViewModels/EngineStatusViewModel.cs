@@ -33,6 +33,9 @@ public sealed partial class EngineStatusViewModel : ObservableObject
     [ObservableProperty] private BadgeTone _engineStateTone = BadgeTone.Neutral;
     [ObservableProperty] private string _productName = "aria2-next";
     [ObservableProperty] private string _engineVersion = "—";
+    [ObservableProperty] private string _installedVersionDisplay = "未检测";
+    [ObservableProperty] private string _latestVersionDisplay = "未检查";
+    [ObservableProperty] private string _updateButtonLabel = "更新到最新版";
     [ObservableProperty] private string _rpcPortText = "—";
     [ObservableProperty] private string _enabledFeaturesText = "—";
     [ObservableProperty] private string _statusMessage = string.Empty;
@@ -49,7 +52,7 @@ public sealed partial class EngineStatusViewModel : ObservableObject
     [ObservableProperty] private double _updateProgress;
     [ObservableProperty] private bool _hasUpdateAvailable;
     [ObservableProperty] private string _latestReleaseVersion = string.Empty;
-    [ObservableProperty] private string _updateStatusMessage = "点击检查按钮获取 GitHub 最新发行版";
+    [ObservableProperty] private string _updateStatusMessage = "点击“检查更新”获取 GitHub 最新发行版";
 
     public ISeries[] Series { get; }
     public ICartesianAxis[] XAxes { get; }
@@ -135,6 +138,8 @@ public sealed partial class EngineStatusViewModel : ObservableObject
         IsEngineRunning = status.State == EngineLifecycleState.Running;
         ProductName = string.IsNullOrWhiteSpace(status.Product) ? "aria2-next" : status.Product!;
         EngineVersion = string.IsNullOrWhiteSpace(status.Version) ? "—" : status.Version!;
+        if (!string.IsNullOrWhiteSpace(status.Version))
+            InstalledVersionDisplay = FormatVersionTag(status.Version);
         RpcPortText = status.RpcPort > 0 ? status.RpcPort.ToString() : "—";
         StatusMessage = status.Message ?? string.Empty;
 
@@ -156,6 +161,7 @@ public sealed partial class EngineStatusViewModel : ObservableObject
             var ver = await _rpcClient.GetVersionAsync();
             ProductName = string.IsNullOrWhiteSpace(ver.Product) ? "aria2-next" : ver.Product;
             EngineVersion = ver.Version;
+            InstalledVersionDisplay = FormatVersionTag(ver.Version);
             _cachedFeatures = ver.EnabledFeatures.Count > 0 ? string.Join(" · ", ver.EnabledFeatures) : "—";
             EnabledFeaturesText = _cachedFeatures;
         }
@@ -221,30 +227,39 @@ public sealed partial class EngineStatusViewModel : ObservableObject
     {
         if (IsCheckingUpdate || IsInstallingUpdate) return;
         IsCheckingUpdate = true;
-        UpdateStatusMessage = "正在查询 aria2-next 最新发行版…";
+        UpdateStatusMessage = "正在查询 GitHub 最新 aria2-next 发行版…";
         try
         {
             var installed = await _releaseUpdater.GetInstalledVersionAsync(_engineManager.EngineExecutablePath);
+            if (string.IsNullOrWhiteSpace(installed) && EngineVersion != "—")
+                installed = EngineVersion;
+
+            InstalledVersionDisplay = string.IsNullOrWhiteSpace(installed) ? "未安装" : FormatVersionTag(installed);
+
             var release = await _releaseUpdater.CheckLatestReleaseAsync();
             if (release is null)
             {
                 HasUpdateAvailable = false;
-                UpdateStatusMessage = "未能获取发行版信息。";
+                LatestVersionDisplay = "获取失败";
+                UpdateStatusMessage = "未能获取 GitHub 发行版信息。";
                 return;
             }
 
             _latestRelease = release;
             LatestReleaseVersion = release.Version;
+            LatestVersionDisplay = FormatVersionTag(release.Version);
 
-            if (string.IsNullOrWhiteSpace(installed) || !string.Equals(installed.TrimStart('v'), release.Version.TrimStart('v'), StringComparison.OrdinalIgnoreCase))
+            if (_releaseUpdater.IsUpdateAvailable(installed, release.Version))
             {
                 HasUpdateAvailable = true;
-                UpdateStatusMessage = $"发现新版本 {release.Version}（当前 {installed ?? "未知"}）";
+                UpdateButtonLabel = $"立即更新到 {LatestVersionDisplay}";
+                UpdateStatusMessage = $"发现新版本 {LatestVersionDisplay}（当前已安装 {InstalledVersionDisplay}）";
             }
             else
             {
                 HasUpdateAvailable = false;
-                UpdateStatusMessage = $"当前引擎已是最新版本（{installed}）。";
+                LatestVersionDisplay = $"{FormatVersionTag(release.Version)}（已是最新）";
+                UpdateStatusMessage = $"当前已安装：{InstalledVersionDisplay}，已是最新版本。";
             }
         }
         catch (Exception ex)
@@ -264,7 +279,8 @@ public sealed partial class EngineStatusViewModel : ObservableObject
         if (_latestRelease is null || IsInstallingUpdate) return;
         IsInstallingUpdate = true;
         UpdateProgress = 0;
-        UpdateStatusMessage = $"正在下载并校验 {_latestRelease.Version} (SHA-256)…";
+        var targetTag = FormatVersionTag(_latestRelease.Version);
+        UpdateStatusMessage = $"正在下载并校验 {targetTag} (SHA-256)…";
         try
         {
             await _engineManager.StopAsync();
@@ -273,7 +289,9 @@ public sealed partial class EngineStatusViewModel : ObservableObject
             await _engineManager.EnsureAndStartAsync(_settingsStore.Current);
             await RefreshVersionDetailsAsync();
             HasUpdateAvailable = false;
-            UpdateStatusMessage = $"已更新到 {_latestRelease.Version} 并完成 SHA-256 校验，引擎已重新启动。";
+            InstalledVersionDisplay = targetTag;
+            LatestVersionDisplay = $"{targetTag}（已是最新）";
+            UpdateStatusMessage = $"已更新到 {targetTag} 并完成 SHA-256 校验，引擎已重新启动。";
         }
         catch (Exception ex)
         {
@@ -284,5 +302,14 @@ public sealed partial class EngineStatusViewModel : ObservableObject
         {
             IsInstallingUpdate = false;
         }
+    }
+
+    private static string FormatVersionTag(string? version)
+    {
+        if (string.IsNullOrWhiteSpace(version)) return "未知";
+        var trimmed = version.Trim();
+        return trimmed.StartsWith('v') || trimmed.StartsWith('V')
+            ? "v" + trimmed[1..]
+            : "v" + trimmed;
     }
 }

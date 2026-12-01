@@ -57,7 +57,7 @@ public sealed partial class MainWindow
         this.SetForegroundWindow();
         IsMinimized = false;
         SetHostVisibility(true);
-        UpdateHostCaptionInset();
+        ScheduleHostCaptionInsetUpdate();
     }
 
     partial void RequestHostExit()

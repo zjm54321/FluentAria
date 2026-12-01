@@ -58,6 +58,95 @@ public sealed class Aria2JsonRpcClientTests
     }
 
     [Fact]
+    public async Task CustomOptionsArePreservedAndTypedOptionsTakePrecedence()
+    {
+        await using var server = new RpcServer();
+        await using var client = new Aria2JsonRpcClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await client.ConnectAsync(server.Port, "", timeout.Token);
+        var options = new AddTaskOptions
+        {
+            Dir = @"D:\Downloads", Out = "typed.zip", Split = 12, MaxConnectionPerServer = 6,
+            MaxDownloadLimit = "2M", UserAgent = "typed-agent", Referer = "https://typed.test/",
+            AllProxy = "http://typed.test:8080", SelectFile = "1,3", PauseAfterAdd = true
+        };
+        string[] customKeys =
+        [
+            "dir", "out", "split", "max-connection-per-server", "max-download-limit", "user-agent", "referer",
+            "all-proxy", "select-file", "pause", "header", "min-split-size", "max-tries", "retry-wait", "timeout",
+            "connect-timeout", "check-integrity", "continue", "allow-overwrite", "auto-file-renaming", "file-allocation",
+            "http-user", "http-passwd", "http-proxy", "https-proxy", "ftp-proxy", "bt-max-peers", "bt-tracker",
+            "bt-exclude-tracker", "seed-time", "seed-ratio", "bt-prioritize-piece"
+        ];
+        foreach (var key in customKeys) options.CustomOptions[key] = "custom-value";
+        options.CustomOptions["header"] = "X-First: one\r\n\nX-Second: two";
+        options.CustomOptions["ignored-blank"] = " \r\n ";
+        await client.AddUriAsync(["https://example.test/file.zip"], options, timeout.Token);
+        var sent = Assert.Single(server.Requests).GetProperty("params")[1];
+        Assert.Equal(32, sent.EnumerateObject().Count());
+        Assert.False(sent.TryGetProperty("ignored-blank", out _));
+        Assert.Equal(@"D:\Downloads", sent.GetProperty("dir").GetString());
+        Assert.Equal("typed.zip", sent.GetProperty("out").GetString());
+        Assert.Equal("12", sent.GetProperty("split").GetString());
+        Assert.Equal("6", sent.GetProperty("max-connection-per-server").GetString());
+        Assert.Equal("2M", sent.GetProperty("max-download-limit").GetString());
+        Assert.Equal("typed-agent", sent.GetProperty("user-agent").GetString());
+        Assert.Equal("https://typed.test/", sent.GetProperty("referer").GetString());
+        Assert.Equal("http://typed.test:8080", sent.GetProperty("all-proxy").GetString());
+        Assert.Equal("1,3", sent.GetProperty("select-file").GetString());
+        Assert.Equal("true", sent.GetProperty("pause").GetString());
+        Assert.Equal(new[] { "X-First: one", "X-Second: two" }, sent.GetProperty("header").EnumerateArray().Select(header => header.GetString()));
+        foreach (var key in customKeys.Skip(11)) Assert.Equal("custom-value", sent.GetProperty(key).GetString());
+    }
+
+    [Fact]
+    public async Task ExtraHeadersOverrideCustomHeadersAndCustomOnlyOptionsReachAllAddMethods()
+    {
+        await using var server = new RpcServer();
+        await using var client = new Aria2JsonRpcClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await client.ConnectAsync(server.Port, "", timeout.Token);
+        var options = new AddTaskOptions();
+        options.CustomOptions["header"] = "X-Ignored: one\nX-Ignored: two";
+        options.CustomOptions["pause"] = "true";
+        options.CustomOptions["split"] = "16";
+        options.ExtraHeaders.Add("X-Typed: value");
+        await client.AddTorrentAsync([1, 2, 3], options, timeout.Token);
+        await client.AddMetalinkAsync([4, 5, 6], options, timeout.Token);
+        var requests = server.Requests.ToArray();
+        Assert.Equal(2, requests.Length);
+        foreach (var request in requests)
+        {
+            var args = request.GetProperty("params");
+            var sent = args[args.GetArrayLength() - 1];
+            Assert.Equal("X-Typed: value", Assert.Single(sent.GetProperty("header").EnumerateArray()).GetString());
+            Assert.Equal("true", sent.GetProperty("pause").GetString());
+            Assert.Equal("16", sent.GetProperty("split").GetString());
+        }
+    }
+
+    [Theory]
+    [InlineData("POS_SET", false)]
+    [InlineData("POS_CUR", true)]
+    [InlineData("POS_END", false)]
+    public async Task ChangesPositionWithAuthenticationAndParsesNumericOrStringResult(string how, bool stringResult)
+    {
+        await using var server = new RpcServer(positionAsString: stringResult);
+        await using var client = new Aria2JsonRpcClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await client.ConnectAsync(server.Port, "secret", timeout.Token);
+        Assert.Equal(4, await client.ChangePositionAsync("gid", -2, how, timeout.Token));
+        var request = Assert.Single(server.Requests);
+        Assert.Equal("aria2.changePosition", request.GetProperty("method").GetString());
+        var args = request.GetProperty("params");
+        Assert.Equal(4, args.GetArrayLength());
+        Assert.Equal("token:secret", args[0].GetString());
+        Assert.Equal("gid", args[1].GetString());
+        Assert.Equal(-2, args[2].GetInt32());
+        Assert.Equal(how, args[3].GetString());
+    }
+
+    [Fact]
     public async Task MulticallAuthenticatesEachInnerCallWithoutTopLevelToken()
     {
         await using var server = new RpcServer();
@@ -100,7 +189,21 @@ public sealed class Aria2JsonRpcClientTests
         Assert.Equal(1, file.Index);
         Assert.True(file.Selected);
         Assert.Equal(1000, file.Length);
+        Assert.Equal("high", file.Priority);
         Assert.Equal("https://example.test/file", Assert.Single(file.Uris).Uri);
+    }
+
+    [Fact]
+    public async Task ParsesOptionalPriorityFromGetFiles()
+    {
+        await using var server = new RpcServer();
+        await using var client = new Aria2JsonRpcClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await client.ConnectAsync(server.Port, "", timeout.Token);
+        var files = await client.GetFilesAsync("gid", timeout.Token);
+        Assert.Equal(2, files.Count);
+        Assert.Equal("low", files[0].Priority);
+        Assert.Null(files[1].Priority);
     }
 
     [Theory]
@@ -127,16 +230,18 @@ public sealed class Aria2JsonRpcClientTests
         private readonly CancellationTokenSource _shutdown = new(TimeSpan.FromSeconds(15));
         private readonly Task _serverTask;
         private readonly string _notification;
+        private readonly bool _positionAsString;
         public int Port { get; }
         public ConcurrentQueue<JsonElement> Requests { get; } = new();
 
-        public RpcServer(string notification = "aria2.onDownloadComplete")
+        public RpcServer(string notification = "aria2.onDownloadComplete", bool positionAsString = false)
         {
             var probe = new TcpListener(IPAddress.Loopback, 0);
             probe.Start();
             Port = ((IPEndPoint)probe.LocalEndpoint).Port;
             probe.Stop();
             _notification = notification;
+            _positionAsString = positionAsString;
             _listener.Prefixes.Add($"http://127.0.0.1:{Port}/");
             _listener.Start();
             _serverTask = ServeAsync();
@@ -170,8 +275,14 @@ public sealed class Aria2JsonRpcClientTests
                         "aria2.tellStatus" => JsonSerializer.Deserialize<JsonElement>("""
                             {"gid":"gid","status":"error","totalLength":"1000","completedLength":"250","errorCode":"3","errorMessage":"Not found","belongsTo":"parent","followedBy":["child"],
                              "bittorrent":{"info":{"name":"Torrent title"},"creationDate":"1700000000","announceList":[["https://tracker.test/announce"]]},
-                             "files":[{"index":"1","path":"D:/file","length":"1000","completedLength":"250","selected":"true","uris":[{"uri":"https://example.test/file","status":"used"}]}]}
+                              "files":[{"index":"1","path":"D:/file","length":"1000","completedLength":"250","selected":"true","priority":"high","uris":[{"uri":"https://example.test/file","status":"used"}]}]}
                             """),
+                        "aria2.getFiles" => JsonSerializer.Deserialize<JsonElement>("""
+                            [{"index":"1","path":"D:/first","length":"10","completedLength":"0","selected":"true","priority":"low","uris":[]},
+                             {"index":"2","path":"D:/second","length":"20","completedLength":"0","selected":"false","uris":[]}]
+                            """),
+                        "aria2.changePosition" => _positionAsString ? (object)"4" : 4,
+                        "aria2.addMetalink" => new[] { "0123456789abcdef" },
                         "system.multicall" => new[] { new[] { "OK" } },
                         _ => "0123456789abcdef"
                     };

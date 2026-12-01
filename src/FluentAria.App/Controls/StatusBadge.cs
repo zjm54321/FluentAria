@@ -1,8 +1,6 @@
-using DevWinUI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
-using Microsoft.UI.Xaml.Markup;
 
 namespace FluentAria.App.Controls;
 
@@ -23,46 +21,13 @@ public enum BadgeShape
 }
 
 /// <summary>
-/// Wraps DevWinUI's IssueLabel with Windows 11 ThemeResource-aware tone overrides
-/// and safe DataTemplate rendering across Light/Dark/HighContrast themes.
+/// Pure WinUI 3 status badge using native Border + TextBlock and ThemeResource styles.
+/// Reacts natively to Light, Dark, and HighContrast theme changes without external dependencies.
 /// </summary>
 public sealed partial class StatusBadge : ContentControl
 {
-    private const string Namespaces = " xmlns=\"http://schemas.microsoft.com/winfx/2006/xaml/presentation\"";
-    private const string XNamespace = " xmlns:x=\"http://schemas.microsoft.com/winfx/2006/xaml\"";
-    private const string InkBrushKey = "FluentAriaBadgeInkBrush";
-
-    private const string NeutralTone =
-        "<SolidColorBrush x:Key=\"IssueLabelGrayBackgroundBrush\" Color=\"{ThemeResource ControlAltFillColorTertiary}\" />"
-        + "<SolidColorBrush x:Key=\"IssueLabelGrayBorderBrush\" Color=\"{ThemeResource ControlStrokeColorDefault}\" />"
-        + "<SolidColorBrush x:Key=\"IssueLabelGrayForegroundBrush\" Color=\"{ThemeResource TextFillColorSecondary}\" />";
-
-    private const string StatusRings =
-        "<SolidColorBrush x:Key=\"SystemFillColorSuccessBrush\" Color=\"{ThemeResource SystemFillColorSuccess}\" Opacity=\"0.4\" />"
-        + "<SolidColorBrush x:Key=\"SystemFillColorCautionBrush\" Color=\"{ThemeResource SystemFillColorCaution}\" Opacity=\"0.4\" />"
-        + "<SolidColorBrush x:Key=\"SystemFillColorCriticalBrush\" Color=\"{ThemeResource SystemFillColorCritical}\" Opacity=\"0.4\" />";
-
-    private const string DarkTones =
-        "<SolidColorBrush x:Key=\"IssueLabelBlueBackgroundBrush\" Color=\"{ThemeResource SystemAccentColorLight2}\" Opacity=\"0.14\" />"
-        + "<SolidColorBrush x:Key=\"IssueLabelBlueBorderBrush\" Color=\"{ThemeResource SystemAccentColorLight2}\" Opacity=\"0.4\" />"
-        + "<SolidColorBrush x:Key=\"IssueLabelBlueForegroundBrush\" Color=\"{ThemeResource SystemAccentColorLight3}\" />"
-        + NeutralTone + StatusRings;
-
-    private const string LightTones =
-        "<SolidColorBrush x:Key=\"IssueLabelBlueBackgroundBrush\" Color=\"{ThemeResource SystemAccentColorDark1}\" Opacity=\"0.12\" />"
-        + "<SolidColorBrush x:Key=\"IssueLabelBlueBorderBrush\" Color=\"{ThemeResource SystemAccentColorDark1}\" Opacity=\"0.4\" />"
-        + "<SolidColorBrush x:Key=\"IssueLabelBlueForegroundBrush\" Color=\"{ThemeResource SystemAccentColorDark2}\" />"
-        + NeutralTone + StatusRings;
-
-    private const string ToneResources =
-        "<ResourceDictionary" + Namespaces + XNamespace + "><ResourceDictionary.ThemeDictionaries>"
-        + "<ResourceDictionary x:Key=\"Default\">" + DarkTones + "</ResourceDictionary>"
-        + "<ResourceDictionary x:Key=\"Light\">" + LightTones + "</ResourceDictionary>"
-        + "<ResourceDictionary x:Key=\"HighContrast\" />"
-        + "</ResourceDictionary.ThemeDictionaries></ResourceDictionary>";
-
-    private static readonly Dictionary<string, DataTemplate?> CachedTemplates = new(StringComparer.Ordinal);
-    private readonly IssueLabel _label;
+    private readonly Border _border;
+    private readonly TextBlock _textBlock;
 
     public static readonly DependencyProperty TextProperty =
         DependencyProperty.Register(nameof(Text), typeof(string), typeof(StatusBadge),
@@ -97,15 +62,26 @@ public sealed partial class StatusBadge : ContentControl
     public StatusBadge()
     {
         IsTabStop = false;
-        _label = new IssueLabel();
-        try
+        VerticalAlignment = VerticalAlignment.Center;
+        VerticalContentAlignment = VerticalAlignment.Center;
+
+        _textBlock = new TextBlock
         {
-            _label.Resources = (ResourceDictionary)XamlReader.Load(ToneResources);
-        }
-        catch
+            HorizontalAlignment = HorizontalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.NoWrap,
+            IsTextSelectionEnabled = false
+        };
+
+        _border = new Border
         {
-        }
-        Content = _label;
+            BorderThickness = new Thickness(1),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = _textBlock
+        };
+
+        Content = _border;
         ApplyVisualState();
     }
 
@@ -116,57 +92,39 @@ public sealed partial class StatusBadge : ContentControl
 
     private void ApplyVisualState()
     {
-        var styleKey = Shape == BadgeShape.Pill ? "AppPillTextBadgeStyle" : "AppCompactTextBadgeStyle";
-        if (TryResource(styleKey) is Style style && !ReferenceEquals(_label.Style, style))
-            _label.Style = style;
+        var text = Text ?? string.Empty;
+        _textBlock.Text = text;
+        Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+        AutomationProperties.SetName(this, text);
 
-        var severity = Tone switch
+        if (Shape == BadgeShape.Pill)
         {
-            BadgeTone.Attention => IssueLabelSeverity.Blue,
-            BadgeTone.Success => IssueLabelSeverity.Success,
-            BadgeTone.Caution => IssueLabelSeverity.Warning,
-            BadgeTone.Critical => IssueLabelSeverity.Error,
-            BadgeTone.Purple => IssueLabelSeverity.Purple,
-            _ => IssueLabelSeverity.Gray
+            _border.CornerRadius = new CornerRadius(10);
+            _border.Padding = new Thickness(8, 2, 8, 2);
+            _textBlock.FontSize = 12;
+        }
+        else
+        {
+            _border.CornerRadius = new CornerRadius(4);
+            _border.Padding = new Thickness(6, 1, 6, 2);
+            _textBlock.FontSize = 11;
+        }
+
+        var (borderStyleKey, textStyleKey) = Tone switch
+        {
+            BadgeTone.Attention => ("BadgeBorderAttentionStyle", "BadgeTextAttentionStyle"),
+            BadgeTone.Success => ("BadgeBorderSuccessStyle", "BadgeTextSuccessStyle"),
+            BadgeTone.Caution => ("BadgeBorderCautionStyle", "BadgeTextCautionStyle"),
+            BadgeTone.Critical => ("BadgeBorderCriticalStyle", "BadgeTextCriticalStyle"),
+            BadgeTone.Purple => ("BadgeBorderPurpleStyle", "BadgeTextPurpleStyle"),
+            _ => ("BadgeBorderNeutralStyle", "BadgeTextNeutralStyle")
         };
 
-        _label.Severity = severity;
-        _label.Title = Text ?? string.Empty;
-        _label.TitleTemplate = ResolveTitleTemplate(severity);
-        _label.Visibility = string.IsNullOrEmpty(Text) ? Visibility.Collapsed : Visibility.Visible;
-        AutomationProperties.SetName(this, Text ?? string.Empty);
-    }
+        if (TryResource(borderStyleKey) is Style borderStyle)
+            _border.Style = borderStyle;
 
-    private static DataTemplate? ResolveTitleTemplate(IssueLabelSeverity severity)
-    {
-        var inkKey = severity switch
-        {
-            IssueLabelSeverity.Success => "SystemFillColorSuccess",
-            IssueLabelSeverity.Warning => "SystemFillColorCaution",
-            IssueLabelSeverity.Error => "SystemFillColorCritical",
-            _ => null
-        };
-
-        if (inkKey is null) return TryResource("AppBadgeTitleTemplate") as DataTemplate;
-        if (CachedTemplates.TryGetValue(inkKey, out var cached)) return cached;
-
-        string Brush(string colorKey) => $"<SolidColorBrush x:Key=\"{InkBrushKey}\" Color=\"{{ThemeResource {colorKey}}}\" />";
-        var xaml =
-            $"<DataTemplate{Namespaces}{XNamespace}>"
-            + "<Grid>"
-            + "<Grid.Resources><ResourceDictionary><ResourceDictionary.ThemeDictionaries>"
-            + $"<ResourceDictionary x:Key=\"Default\">{Brush(inkKey)}</ResourceDictionary>"
-            + $"<ResourceDictionary x:Key=\"Light\">{Brush(inkKey)}</ResourceDictionary>"
-            + $"<ResourceDictionary x:Key=\"HighContrast\">{Brush("SystemColorWindowTextColor")}</ResourceDictionary>"
-            + "</ResourceDictionary.ThemeDictionaries></ResourceDictionary></Grid.Resources>"
-            + $"<TextBlock Text=\"{{Binding}}\" FontFamily=\"{{ThemeResource ContentControlThemeFontFamily}}\" Foreground=\"{{ThemeResource {InkBrushKey}}}\" TextWrapping=\"NoWrap\" TextTrimming=\"CharacterEllipsis\" VerticalAlignment=\"Center\" HorizontalAlignment=\"Center\" />"
-            + "</Grid></DataTemplate>";
-
-        DataTemplate? template = null;
-        try { template = XamlReader.Load(xaml) as DataTemplate; }
-        catch { template = TryResource("AppBadgeTitleTemplate") as DataTemplate; }
-        CachedTemplates[inkKey] = template;
-        return template;
+        if (TryResource(textStyleKey) is Style textStyle)
+            _textBlock.Style = textStyle;
     }
 
     private static object? TryResource(string key)

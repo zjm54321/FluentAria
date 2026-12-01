@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using FluentAria.Core.Contracts;
 using FluentAria.Core.Models;
 
@@ -29,10 +30,33 @@ public sealed class Aria2ReleaseUpdater(HttpClient httpClient) : IAria2ReleaseUp
             await process.WaitForExitAsync(timeout.Token);
             var text = await output;
             await error;
-            return text.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim()
-                .Split(' ', StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
+            return ParseInstalledVersion(text);
         }
         finally { if (!process.HasExited) process.Kill(entireProcessTree: true); }
+    }
+
+    private static string? ParseInstalledVersion(string output)
+    {
+        var firstLine = output.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault()?.Trim();
+        if (string.IsNullOrEmpty(firstLine)) return null;
+        var match = Regex.Match(firstLine, @"\b(\d+\.\d+(?:\.\d+)*)\b");
+        return match.Success ? match.Groups[1].Value : firstLine.Split(' ', StringSplitOptions.RemoveEmptyEntries).LastOrDefault();
+    }
+
+    public bool IsUpdateAvailable(string? installedVersion, string? latestVersion)
+    {
+        if (!TryNormalizeVersion(latestVersion, out var latest)) return false;
+        if (string.IsNullOrWhiteSpace(installedVersion)) return true;
+        return TryNormalizeVersion(installedVersion, out var installed) && latest > installed;
+    }
+
+    private static bool TryNormalizeVersion(string? value, out Version? version)
+    {
+        version = null;
+        if (string.IsNullOrWhiteSpace(value)) return false;
+        var parts = value.Trim().TrimStart('v', 'V').Split('.');
+        if (parts.Length is < 2 or > 4) return false;
+        return Version.TryParse(string.Join('.', parts.Concat(Enumerable.Repeat("0", 4 - parts.Length))), out version);
     }
 
     public async Task<EngineReleaseInfo?> CheckLatestReleaseAsync(CancellationToken cancellationToken = default)

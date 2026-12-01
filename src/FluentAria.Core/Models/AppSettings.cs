@@ -27,6 +27,15 @@ public sealed class AppSettings
     public ThemePreference Theme { get; set; } = ThemePreference.Default;
     public bool ReduceMotion { get; set; } = false;
 
+    // AriaNg UI & Behavior parity
+    public string TaskDisplayOrder { get; set; } = "Default";
+    public bool ConfirmTaskRemoval { get; set; } = true;
+    public bool RemoveOldAfterRetry { get; set; } = true;
+    public bool CopyWithFieldNamePrefix { get; set; } = false;
+    public int PieceMapDisplayThreshold { get; set; } = 10240;
+    public bool NavigateToDownloadingAfterCreate { get; set; } = true;
+    public int TaskRefreshIntervalMs { get; set; } = 1000;
+
     public int DefaultMaxConcurrentDownloads { get; set; } = 5;
     public int DefaultSplit { get; set; } = 8;
     public int DefaultMaxConnectionPerServer { get; set; } = 8;
@@ -38,9 +47,10 @@ public sealed class AppSettings
     public string UserAgent { get; set; } = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
     public string ProxyUrl { get; set; } = string.Empty;
     public string BtTrackers { get; set; } = string.Empty;
+    public Dictionary<string, string> ExtraAria2Options { get; set; } = new(StringComparer.Ordinal);
 
-    public double WindowWidth { get; set; } = 1220;
-    public double WindowHeight { get; set; } = 780;
+    public double WindowWidth { get; set; } = 1120;
+    public double WindowHeight { get; set; } = 720;
 
     private static string GetDefaultDownloadDirectory()
     {

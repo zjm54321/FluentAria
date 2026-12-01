@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics;
+using System.Globalization;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using FluentAria.App.Contracts;
@@ -17,13 +18,38 @@ public enum AppNavigationSection
     Downloading,
     Waiting,
     Stopped,
+    NewTask,
     EngineStatus,
-    Aria2Settings,
+    Aria2Basic,
+    Aria2HttpFtpSftp,
+    Aria2Http,
+    Aria2FtpSftp,
+    Aria2BitTorrent,
+    Aria2Metalink,
+    Aria2Rpc,
+    Aria2Advanced,
     AppSettings
+}
+
+public enum TaskSortField
+{
+    Default,
+    Name,
+    Size,
+    Progress,
+    Eta,
+    DownloadSpeed,
+    UploadSpeed
 }
 
 public sealed partial class MainViewModel : ObservableObject, IDisposable
 {
+    private static readonly HashSet<string> VideoExts = [".mp4", ".mkv", ".avi", ".mov", ".wmv", ".flv", ".webm", ".m4v", ".ts", ".rmvb"];
+    private static readonly HashSet<string> AudioExts = [".mp3", ".flac", ".wav", ".aac", ".ogg", ".m4a", ".opus", ".wma", ".ape"];
+    private static readonly HashSet<string> ImageExts = [".jpg", ".jpeg", ".png", ".gif", ".webp", ".bmp", ".svg", ".tiff", ".avif"];
+    private static readonly HashSet<string> DocExts = [".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx", ".txt", ".md", ".epub"];
+    private static readonly HashSet<string> ArchiveExts = [".zip", ".rar", ".7z", ".tar", ".gz", ".bz2", ".xz", ".iso"];
+
     private readonly IAria2EngineManager _engineManager;
     private readonly IAria2RpcClient _rpcClient;
     private readonly ISettingsStore _settingsStore;
@@ -44,32 +70,66 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly List<TaskItemViewModel> _waitingTasks = [];
     private readonly List<TaskItemViewModel> _stoppedTasks = [];
     private readonly Dictionary<string, TaskItemViewModel> _taskCache = new(StringComparer.Ordinal);
+    private readonly List<TaskItemViewModel> _selectedTasks = [];
 
     [ObservableProperty] private AppNavigationSection _selectedSection = AppNavigationSection.Downloading;
     [ObservableProperty] private string _searchQuery = string.Empty;
+    [ObservableProperty] private TaskSortField _sortField = TaskSortField.Default;
+    [ObservableProperty] private bool _sortDescending;
+    [ObservableProperty] private string _sortLabel = "排序：默认";
 
     [ObservableProperty] private string _globalDownloadSpeedText = "↓ 0 B/s";
     [ObservableProperty] private string _globalUploadSpeedText = "↑ 0 B/s";
+    [ObservableProperty] private string _quickMaxDownloadLimit = "0";
+    [ObservableProperty] private string _quickMaxUploadLimit = "0";
+
     [ObservableProperty] private bool _isKeepingAwake;
+    [ObservableProperty] private string _keepAwakeStatusText = "防休眠待命";
+    [ObservableProperty] private string _keepAwakeTooltip = "下载或排队期间阻止系统休眠，点击切换开关";
     [ObservableProperty] private string _enginePillText = "正在初始化…";
     [ObservableProperty] private BadgeTone _enginePillTone = BadgeTone.Caution;
 
     [ObservableProperty] private int _activeBadgeCount;
     [ObservableProperty] private int _waitingBadgeCount;
     [ObservableProperty] private int _stoppedBadgeCount;
+    [ObservableProperty] private bool _isWaitingSection;
     [ObservableProperty] private bool _isStoppedSection;
     [ObservableProperty] private bool _isTaskListEmpty = true;
     [ObservableProperty] private string _emptyStateTitle = "暂无下载任务";
-    [ObservableProperty] private string _emptyStateDescription = "点击右上角或工具栏的“新建任务”，支持 HTTP / HTTPS / Magnet / ED2K 与 BT 种子。";
+    [ObservableProperty] private string _emptyStateDescription = "点击“新建下载”，支持 HTTP / HTTPS / FTP / Magnet / ED2K 与 BT / Metalink 文件。";
 
+    // Multi-selection state
     [ObservableProperty] private TaskItemViewModel? _selectedTask;
+    [ObservableProperty] private bool _hasSelectedTasks;
+    [ObservableProperty] private bool _canStartSelected;
+    [ObservableProperty] private bool _canPauseSelected;
+    [ObservableProperty] private bool _canRetrySelected;
+    [ObservableProperty] private int _selectedTaskCount;
+    [ObservableProperty] private string _selectedSummaryText = string.Empty;
+
+    // Detail drawer state (5 AriaNg tabs: 0 Overview, 1 Pieces, 2 Files, 3 Peers, 4 Task Options)
     [ObservableProperty] private bool _isDetailPaneOpen;
     [ObservableProperty] private int _selectedDetailTabIndex;
+    [ObservableProperty] private int _pieceMapThreshold = 10240;
     [ObservableProperty] private bool _detailHasFiles;
     [ObservableProperty] private bool _detailIsBitTorrent;
+    [ObservableProperty] private string _detailDir = string.Empty;
     [ObservableProperty] private string _detailMaxDownloadLimit = "0";
+    [ObservableProperty] private string _detailMaxUploadLimit = "0";
     [ObservableProperty] private double _detailSplit = 8;
+    [ObservableProperty] private string _detailMinSplitSize = "20M";
+    [ObservableProperty] private double _detailMaxConnectionPerServer = 8;
+    [ObservableProperty] private string _detailLowestSpeedLimit = "0";
+    [ObservableProperty] private string _detailAllProxy = string.Empty;
+    [ObservableProperty] private string _detailReferer = string.Empty;
+    [ObservableProperty] private string _detailUserAgent = string.Empty;
+    [ObservableProperty] private string _detailBtMaxPeers = "55";
+    [ObservableProperty] private string _detailBtRequestPeerSpeedLimit = "50K";
+    [ObservableProperty] private bool _detailBtRemoveUnselectedFile;
+    [ObservableProperty] private string _detailSeedRatio = "1.0";
+    [ObservableProperty] private string _detailSeedTime = "0";
     [ObservableProperty] private string _detailOptionStatusMessage = string.Empty;
+    [ObservableProperty] private bool _isDetailTaskInactive = true;
 
     [ObservableProperty] private bool _isBannerOpen;
     [ObservableProperty] private string _bannerMessage = string.Empty;
@@ -83,7 +143,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public Aria2SettingsViewModel Aria2Settings { get; }
     public AppSettingsViewModel AppSettings { get; }
 
-    public event EventHandler<IReadOnlyList<string>>? NewTaskDialogRequested;
+    public IReadOnlyList<TaskItemViewModel> SelectedTasks => _selectedTasks;
+    public bool ConfirmTaskRemoval => _settingsStore.Current.ConfirmTaskRemoval;
+    public bool CopyWithFieldNamePrefix => _settingsStore.Current.CopyWithFieldNamePrefix;
+
+    public event EventHandler<IReadOnlyList<string>>? NewTaskRequested;
+    public event EventHandler<AppNavigationSection>? NavigationRequested;
 
     public MainViewModel(
         IAria2EngineManager engineManager,
@@ -110,7 +175,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         Aria2Settings = aria2Settings;
         AppSettings = appSettings;
 
+        var s = _settingsStore.Current;
+        QuickMaxDownloadLimit = s.DefaultMaxDownloadLimit;
+        QuickMaxUploadLimit = s.DefaultMaxUploadLimit;
+        PieceMapThreshold = s.PieceMapDisplayThreshold;
+        RestoreSortOrder(s.TaskDisplayOrder);
+
         IsKeepingAwake = _powerService.IsKeepingAwake;
+        RefreshKeepAwakeDisplay();
         UpdateEnginePill(_engineManager.Status);
     }
 
@@ -124,6 +196,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _engineManager.StatusChanged += OnEngineStatusChanged;
         _rpcClient.TaskEvent += OnAria2TaskEvent;
         _powerService.KeepAwakeChanged += OnKeepAwakeChanged;
+        _settingsStore.SettingsChanged += OnSettingsChanged;
         _windowController.WindowVisibilityForUiChanged += OnWindowVisibilityChanged;
         _activationQueue.ActivationPayloadReceived += OnActivationPayloadReceived;
 
@@ -133,7 +206,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var initialPayloads = _activationQueue.DrainPending();
         if (initialPayloads.Count > 0)
         {
-            NewTaskDialogRequested?.Invoke(this, initialPayloads);
+            NewTaskRequested?.Invoke(this, initialPayloads);
         }
 
         await StartEngineAndAutoCheckAsync();
@@ -145,6 +218,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (ok)
         {
             await EngineStatus.RefreshVersionDetailsAsync();
+            await Aria2Settings.RefreshLiveOptionsAsync();
             if (_settingsStore.Current.AutoCheckEngineUpdates)
             {
                 _ = EngineStatus.CheckUpdateAsync();
@@ -174,7 +248,10 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
             try
             {
-                await Task.Delay(isVisible ? 1000 : 2500, token);
+                var interval = isVisible
+                    ? Math.Clamp(_settingsStore.Current.TaskRefreshIntervalMs, 300, 10000)
+                    : 2500;
+                await Task.Delay(interval, token);
             }
             catch (OperationCanceledException)
             {
@@ -186,8 +263,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private async Task PollOnceAsync(bool isVisible, CancellationToken token)
     {
         var stat = await _rpcClient.GetGlobalStatAsync(token);
-        var hasActive = stat.NumActive > 0;
-        _powerService.UpdateDownloadActivity(hasActive, _settingsStore.Current.PreventSleepWhileDownloading);
+        _powerService.UpdateDownloadActivity(stat.NumActive, stat.NumWaiting, _settingsStore.Current.PreventSleepWhileDownloading);
         _trayService.UpdateStatus(stat, _powerService.IsKeepingAwake);
 
         IReadOnlyList<Aria2TaskItem> activeItems = [];
@@ -200,9 +276,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             waitingItems = await _rpcClient.TellWaitingAsync(0, 200, token);
             stoppedItems = await _rpcClient.TellStoppedAsync(0, 200, token);
         }
-        else if (hasActive)
+        else if (stat.NumActive > 0)
         {
-            // Minimal query when hidden only to drive Windows Taskbar progress cleanly
             activeItems = await _rpcClient.TellActiveAsync(token);
         }
 
@@ -219,6 +294,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 ActiveBadgeCount = stat.NumActive;
                 WaitingBadgeCount = stat.NumWaiting;
                 StoppedBadgeCount = stat.NumStopped;
+                IsKeepingAwake = _powerService.IsKeepingAwake;
+                RefreshKeepAwakeDisplay();
 
                 EngineStatus.UpdateStats(stat, isVisible);
 
@@ -226,6 +303,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 {
                     ReconcileLists(activeItems, waitingItems, stoppedItems);
                     RefreshVisibleTasks();
+                    UpdateSelectionCapabilities();
                 }
             });
         }
@@ -300,7 +378,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void RefreshVisibleTasks()
+    public void RefreshVisibleTasks()
     {
         var source = SelectedSection switch
         {
@@ -311,25 +389,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         };
 
         var query = SearchQuery.Trim();
-        var filtered = string.IsNullOrEmpty(query)
+        IEnumerable<TaskItemViewModel> filtered = string.IsNullOrEmpty(query)
             ? source
             : source.Where(t =>
                 t.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
-                t.Gid.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
+                t.Gid.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                (t.PrimaryUri?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false) ||
+                (t.Dir?.Contains(query, StringComparison.OrdinalIgnoreCase) ?? false));
+
+        filtered = ApplySort(filtered);
+        var targetList = filtered.ToList();
 
         // Sync VisibleTasks in-place so ListView selection & scroll position don't jump
-        var desiredGids = filtered.Select(x => x.Gid).ToHashSet(StringComparer.Ordinal);
+        var desiredGids = targetList.Select(x => x.Gid).ToHashSet(StringComparer.Ordinal);
         for (int i = VisibleTasks.Count - 1; i >= 0; i--)
         {
             if (!desiredGids.Contains(VisibleTasks[i].Gid))
-            {
                 VisibleTasks.RemoveAt(i);
-            }
         }
 
-        for (int i = 0; i < filtered.Count; i++)
+        for (int i = 0; i < targetList.Count; i++)
         {
-            var item = filtered[i];
+            var item = targetList[i];
             if (i < VisibleTasks.Count && ReferenceEquals(VisibleTasks[i], item))
                 continue;
 
@@ -344,9 +425,111 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         (EmptyStateTitle, EmptyStateDescription) = SelectedSection switch
         {
             AppNavigationSection.Waiting => ("没有等待或暂停的任务", "暂停的任务或队列中排队等待的任务会显示在这里。"),
-            AppNavigationSection.Stopped => ("没有已完成或停止的任务", "已完成或失败的任务会保留在此列表中，方便打开目录或清理记录。"),
-            _ => ("暂无正在下载的任务", "点击“新建任务”添加下载链接或 BT 种子文件。")
+            AppNavigationSection.Stopped => ("没有已完成或停止的任务", "已完成或失败的任务会保留在此列表中，方便打开目录、重试或清理记录。"),
+            _ => ("暂无正在下载的任务", "点击“新建下载”添加 HTTP / Magnet / ED2K 链接、BT 种子或 Metalink 文件。")
         };
+    }
+
+    private IEnumerable<TaskItemViewModel> ApplySort(IEnumerable<TaskItemViewModel> items)
+    {
+        if (SortField == TaskSortField.Default)
+            return SortDescending ? items.Reverse() : items;
+
+        return (SortField, SortDescending) switch
+        {
+            (TaskSortField.Name, false) => items.OrderBy(t => t.Title, StringComparer.CurrentCultureIgnoreCase),
+            (TaskSortField.Name, true) => items.OrderByDescending(t => t.Title, StringComparer.CurrentCultureIgnoreCase),
+            (TaskSortField.Size, false) => items.OrderBy(t => t.TotalLength),
+            (TaskSortField.Size, true) => items.OrderByDescending(t => t.TotalLength),
+            (TaskSortField.Progress, false) => items.OrderBy(t => t.ProgressPercent),
+            (TaskSortField.Progress, true) => items.OrderByDescending(t => t.ProgressPercent),
+            (TaskSortField.Eta, false) => items.OrderBy(t => t.EtaSecondsSortKey),
+            (TaskSortField.Eta, true) => items.OrderByDescending(t => t.EtaSecondsSortKey),
+            (TaskSortField.DownloadSpeed, false) => items.OrderBy(t => t.DownloadSpeed),
+            (TaskSortField.DownloadSpeed, true) => items.OrderByDescending(t => t.DownloadSpeed),
+            (TaskSortField.UploadSpeed, false) => items.OrderBy(t => t.UploadSpeed),
+            (TaskSortField.UploadSpeed, true) => items.OrderByDescending(t => t.UploadSpeed),
+            _ => items
+        };
+    }
+
+    public void SetSort(TaskSortField field, bool? descending = null)
+    {
+        if (descending.HasValue)
+        {
+            SortDescending = descending.Value;
+        }
+        else if (SortField == field && field != TaskSortField.Default)
+        {
+            SortDescending = !SortDescending;
+        }
+        else
+        {
+            SortDescending = field is TaskSortField.Size or TaskSortField.Progress or TaskSortField.DownloadSpeed or TaskSortField.UploadSpeed;
+        }
+
+        SortField = field;
+        UpdateSortLabel();
+        _settingsStore.Current.TaskDisplayOrder = $"{field}:{(SortDescending ? "Desc" : "Asc")}";
+        _ = _settingsStore.SaveAsync(_settingsStore.Current);
+        RefreshVisibleTasks();
+    }
+
+    private void RestoreSortOrder(string? raw)
+    {
+        if (!string.IsNullOrWhiteSpace(raw))
+        {
+            var parts = raw.Split(':');
+            if (Enum.TryParse<TaskSortField>(parts[0], true, out var field))
+                SortField = field;
+            SortDescending = parts.Length > 1 && parts[1].Equals("Desc", StringComparison.OrdinalIgnoreCase);
+        }
+        UpdateSortLabel();
+    }
+
+    private void UpdateSortLabel()
+    {
+        var name = SortField switch
+        {
+            TaskSortField.Name => "名称",
+            TaskSortField.Size => "大小",
+            TaskSortField.Progress => "进度",
+            TaskSortField.Eta => "剩余时间",
+            TaskSortField.DownloadSpeed => "下载速度",
+            TaskSortField.UploadSpeed => "上传速度",
+            _ => "默认"
+        };
+        var dir = SortField == TaskSortField.Default ? "" : (SortDescending ? " ↓" : " ↑");
+        SortLabel = $"排序：{name}{dir}";
+    }
+
+    public void UpdateSelectedTasks(IReadOnlyList<TaskItemViewModel> selected)
+    {
+        _selectedTasks.Clear();
+        _selectedTasks.AddRange(selected);
+        UpdateSelectionCapabilities();
+
+        if (_selectedTasks.Count > 0)
+        {
+            var primary = _selectedTasks[^1];
+            if (!ReferenceEquals(SelectedTask, primary))
+                SelectedTask = primary;
+        }
+        else
+        {
+            SelectedTask = null;
+        }
+    }
+
+    private void UpdateSelectionCapabilities()
+    {
+        SelectedTaskCount = _selectedTasks.Count;
+        HasSelectedTasks = _selectedTasks.Count > 0;
+        CanStartSelected = _selectedTasks.Any(t => t.CanResume);
+        CanPauseSelected = _selectedTasks.Any(t => t.CanPause);
+        CanRetrySelected = _selectedTasks.Any(t => t.CanRetry);
+        SelectedSummaryText = _selectedTasks.Count > 1 ? $"已选 {_selectedTasks.Count} 项" : string.Empty;
+        IsDetailTaskInactive = SelectedTask is not null && SelectedTask.Status != DownloadTaskStatus.Active;
     }
 
     private async Task RefreshSelectedTaskDetailsAsync(TaskItemViewModel task, CancellationToken token)
@@ -354,13 +537,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         try
         {
             var tab = SelectedDetailTabIndex;
-            if (tab == 1)
+            // Tab 0 = Overview, Tab 1 = Pieces, Tab 2 = Files, Tab 3 = Peers/Connections, Tab 4 = Options
+            if (tab == 2)
             {
                 var files = await _rpcClient.GetFilesAsync(task.Gid, token);
                 _dispatcher?.TryEnqueue(() =>
                 {
                     if (SelectedTask?.Gid != task.Gid) return;
-                    DetailIsBitTorrent = task.IsBitTorrent;
+                    DetailIsBitTorrent = task.IsBitTorrent || files.Count > 1;
                     DetailHasFiles = files.Count > 0;
 
                     if (DetailFiles.Count == files.Count)
@@ -369,7 +553,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                         {
                             if (DetailFiles[i].Index == files[i].Index)
                             {
-                                // Preserve pending checkbox edits for BT tasks unless first load
                                 var wasSelected = DetailFiles[i].IsSelected;
                                 DetailFiles[i].UpdateFrom(files[i]);
                                 if (task.IsBitTorrent) DetailFiles[i].IsSelected = wasSelected;
@@ -387,7 +570,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     }
                 });
             }
-            else if (tab == 2)
+            else if (tab == 3)
             {
                 var rows = new List<TaskDetailConnectionViewModel>();
                 if (task.IsBitTorrent && task.Status == DownloadTaskStatus.Active)
@@ -395,11 +578,14 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     var peers = await _rpcClient.GetPeersAsync(task.Gid, token);
                     foreach (var p in peers)
                     {
+                        var pct = ComputePeerProgress(p.Bitfield, task.NumPieces);
                         rows.Add(new TaskDetailConnectionViewModel
                         {
                             Endpoint = $"{p.Ip}:{p.Port}",
                             ClientOrSource = string.IsNullOrWhiteSpace(p.ClientName) ? "未知 BT 客户端" : p.ClientName!,
-                            SpeedText = $"↓ {FormatHelpers.FormatSpeed(p.DownloadSpeed)} · ↑ {FormatHelpers.FormatSpeed(p.UploadSpeed)}",
+                            ProgressText = pct,
+                            DownloadSpeedText = $"↓ {FormatHelpers.FormatSpeed(p.DownloadSpeed)}",
+                            UploadSpeedText = $"↑ {FormatHelpers.FormatSpeed(p.UploadSpeed)}",
                             RoleLabel = p.Seeder ? "做种" : "对等节点",
                             RoleTone = p.Seeder ? BadgeTone.Success : BadgeTone.Attention
                         });
@@ -416,7 +602,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                             {
                                 Endpoint = s.CurrentUri,
                                 ClientOrSource = s.Uri,
-                                SpeedText = $"↓ {FormatHelpers.FormatSpeed(s.DownloadSpeed)}",
+                                ProgressText = task.FormattedPercentText,
+                                DownloadSpeedText = $"↓ {FormatHelpers.FormatSpeed(s.DownloadSpeed)}",
+                                UploadSpeedText = "—",
                                 RoleLabel = "HTTP/镜像",
                                 RoleTone = BadgeTone.Attention
                             });
@@ -431,16 +619,29 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     foreach (var r in rows) DetailConnections.Add(r);
                 });
             }
-            else if (tab == 3 && _lastDetailOptionsGid != task.Gid)
+            else if (tab == 4 && _lastDetailOptionsGid != task.Gid)
             {
                 var opts = await _rpcClient.GetOptionAsync(task.Gid, token);
                 _dispatcher?.TryEnqueue(() =>
                 {
                     if (SelectedTask?.Gid != task.Gid) return;
                     _lastDetailOptionsGid = task.Gid;
-                    DetailMaxDownloadLimit = opts.TryGetValue("max-download-limit", out var lim) ? lim : "0";
-                    DetailSplit = opts.TryGetValue("split", out var sp) && int.TryParse(sp, out var val)
-                        ? Math.Clamp(val, 1, 64) : 8;
+                    DetailDir = opts.TryGetValue("dir", out var d) ? d : task.Dir ?? string.Empty;
+                    DetailMaxDownloadLimit = opts.TryGetValue("max-download-limit", out var dl) ? dl : "0";
+                    DetailMaxUploadLimit = opts.TryGetValue("max-upload-limit", out var ul) ? ul : "0";
+                    DetailSplit = opts.TryGetValue("split", out var sp) && int.TryParse(sp, out var spv) ? Math.Clamp(spv, 1, 64) : 8;
+                    DetailMinSplitSize = opts.TryGetValue("min-split-size", out var mss) ? mss : "20M";
+                    DetailMaxConnectionPerServer = opts.TryGetValue("max-connection-per-server", out var mcps) && int.TryParse(mcps, out var mcpsv) ? Math.Clamp(mcpsv, 1, 16) : 8;
+                    DetailLowestSpeedLimit = opts.TryGetValue("lowest-speed-limit", out var lsl) ? lsl : "0";
+                    DetailAllProxy = opts.TryGetValue("all-proxy", out var px) ? px : string.Empty;
+                    DetailReferer = opts.TryGetValue("referer", out var rf) ? rf : string.Empty;
+                    DetailUserAgent = opts.TryGetValue("user-agent", out var ua) ? ua : string.Empty;
+                    DetailBtMaxPeers = opts.TryGetValue("bt-max-peers", out var bmp) ? bmp : "55";
+                    DetailBtRequestPeerSpeedLimit = opts.TryGetValue("bt-request-peer-speed-limit", out var brp) ? brp : "50K";
+                    DetailBtRemoveUnselectedFile = opts.TryGetValue("bt-remove-unselected-file", out var bru) && bru.Equals("true", StringComparison.OrdinalIgnoreCase);
+                    DetailSeedRatio = opts.TryGetValue("seed-ratio", out var sr) ? sr : "1.0";
+                    DetailSeedTime = opts.TryGetValue("seed-time", out var st) ? st : "0";
+                    IsDetailTaskInactive = task.Status != DownloadTaskStatus.Active;
                     DetailOptionStatusMessage = string.Empty;
                 });
             }
@@ -450,12 +651,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private static string ComputePeerProgress(string? bitfield, int totalPieces)
+    {
+        if (string.IsNullOrEmpty(bitfield) || totalPieces <= 0) return "—";
+        int completed = 0;
+        for (int i = 0; i < totalPieces; i++)
+        {
+            if (PieceMapControl.IsPieceCompleted(bitfield, i)) completed++;
+        }
+        return $"{100.0 * completed / totalPieces:0.0}%";
+    }
+
     partial void OnSelectedSectionChanged(AppNavigationSection value)
     {
+        IsWaitingSection = value == AppNavigationSection.Waiting;
         IsStoppedSection = value == AppNavigationSection.Stopped;
         if (value is AppNavigationSection.Downloading or AppNavigationSection.Waiting or AppNavigationSection.Stopped)
         {
+            _selectedTasks.Clear();
+            SelectedTask = null;
+            IsDetailPaneOpen = false;
             RefreshVisibleTasks();
+            UpdateSelectionCapabilities();
         }
     }
 
@@ -467,9 +684,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         DetailFiles.Clear();
         DetailConnections.Clear();
         DetailOptionStatusMessage = string.Empty;
+        IsDetailTaskInactive = value is not null && value.Status != DownloadTaskStatus.Active;
         if (value is not null)
         {
-            IsDetailPaneOpen = true;
             _ = RefreshSelectedTaskDetailsAsync(value, CancellationToken.None);
         }
     }
@@ -477,9 +694,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     partial void OnSelectedDetailTabIndexChanged(int value)
     {
         if (SelectedTask is { } task)
-        {
             _ = RefreshSelectedTaskDetailsAsync(task, CancellationToken.None);
-        }
     }
 
     private void OnEngineStatusChanged(object? sender, EngineStatus status)
@@ -524,8 +739,47 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         _dispatcher?.TryEnqueue(() =>
         {
-            if (!_disposed) IsKeepingAwake = keepingAwake;
+            if (_disposed) return;
+            IsKeepingAwake = keepingAwake;
+            RefreshKeepAwakeDisplay();
         });
+    }
+
+    private void OnSettingsChanged(object? sender, AppSettings settings)
+    {
+        _dispatcher?.TryEnqueue(() =>
+        {
+            if (_disposed) return;
+            PieceMapThreshold = settings.PieceMapDisplayThreshold;
+            QuickMaxDownloadLimit = settings.DefaultMaxDownloadLimit;
+            QuickMaxUploadLimit = settings.DefaultMaxUploadLimit;
+            RestoreSortOrder(settings.TaskDisplayOrder);
+            RefreshVisibleTasks();
+            RefreshKeepAwakeDisplay();
+        });
+    }
+
+    private void RefreshKeepAwakeDisplay()
+    {
+        var enabled = _settingsStore.Current.PreventSleepWhileDownloading;
+        if (!enabled)
+        {
+            KeepAwakeStatusText = "防休眠已关闭";
+            KeepAwakeTooltip = "防休眠已关闭（点击开启：下载或排队期间阻止电脑睡眠）";
+        }
+        else if (_powerService.IsKeepingAwake)
+        {
+            KeepAwakeStatusText = "防休眠保活中";
+            var reason = string.IsNullOrWhiteSpace(_powerService.ActiveReason)
+                ? "正在阻止系统休眠"
+                : _powerService.ActiveReason;
+            KeepAwakeTooltip = $"防休眠保活中：{reason}\n点击可临时关闭";
+        }
+        else
+        {
+            KeepAwakeStatusText = "防休眠待命";
+            KeepAwakeTooltip = "已启用防休眠（当前无活动/排队下载任务，系统可正常休眠）";
+        }
     }
 
     private void OnWindowVisibilityChanged(object? sender, bool visible)
@@ -545,7 +799,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var drained = _activationQueue.DrainPending();
         if (drained.Count > 0)
         {
-            _dispatcher?.TryEnqueue(() => NewTaskDialogRequested?.Invoke(this, drained));
+            _dispatcher?.TryEnqueue(() => NewTaskRequested?.Invoke(this, drained));
         }
     }
 
@@ -575,9 +829,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     public void RequestNewTask(string? initialPayload = null)
     {
-        var payloads = string.IsNullOrWhiteSpace(initialPayload) ? Array.Empty<string>() : [initialPayload];
-        NewTaskDialogRequested?.Invoke(this, payloads);
+        var payloads = string.IsNullOrWhiteSpace(initialPayload) ? Array.Empty<string>() : new[] { initialPayload };
+        NewTaskRequested?.Invoke(this, payloads);
     }
+
+    public void NavigateTo(AppNavigationSection section) => NavigationRequested?.Invoke(this, section);
 
     [RelayCommand]
     private void TriggerNewTask() => RequestNewTask();
@@ -599,25 +855,116 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     }
 
     [RelayCommand]
-    private async Task RemoveTaskAsync(TaskItemViewModel? task)
+    public async Task RetryTaskAsync(TaskItemViewModel? task)
     {
-        if (task is null || !_rpcClient.IsConnected) return;
+        if (task is null || !_rpcClient.IsConnected || !task.CanRetry || string.IsNullOrWhiteSpace(task.PrimaryUri))
+            return;
+
         try
         {
-            if (task.Status is DownloadTaskStatus.Complete or DownloadTaskStatus.Error or DownloadTaskStatus.Removed)
-                await _rpcClient.RemoveDownloadResultAsync(task.Gid);
-            else
-                await _rpcClient.RemoveAsync(task.Gid, force: true);
+            IReadOnlyDictionary<string, string>? prevOpts = null;
+            try { prevOpts = await _rpcClient.GetOptionAsync(task.Gid); } catch { }
 
-            if (ReferenceEquals(SelectedTask, task))
+            var addOpts = new AddTaskOptions
             {
-                SelectedTask = null;
-                IsDetailPaneOpen = false;
+                Dir = prevOpts is not null && prevOpts.TryGetValue("dir", out var d) ? d : task.Dir,
+                Out = prevOpts is not null && prevOpts.TryGetValue("out", out var o) && !string.IsNullOrWhiteSpace(o) ? o : null,
+                UserAgent = prevOpts is not null && prevOpts.TryGetValue("user-agent", out var ua) ? ua : null,
+                Referer = prevOpts is not null && prevOpts.TryGetValue("referer", out var rf) ? rf : null,
+                AllProxy = prevOpts is not null && prevOpts.TryGetValue("all-proxy", out var px) ? px : null,
+                Split = prevOpts is not null && prevOpts.TryGetValue("split", out var sp) && int.TryParse(sp, out var spv) ? spv : null
+            };
+            await _rpcClient.AddUriAsync(new[] { task.PrimaryUri }, addOpts);
+
+            if (_settingsStore.Current.RemoveOldAfterRetry)
+            {
+                try { await _rpcClient.RemoveDownloadResultAsync(task.Gid); } catch { }
+            }
+            ShowBanner($"已重新提交任务：{task.Title}", InfoBarSeverity.Success);
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"重试失败：{ex.Message}", InfoBarSeverity.Error);
+        }
+    }
+
+    [RelayCommand]
+    public async Task RemoveTaskAsync(TaskItemViewModel? task)
+    {
+        if (task is null || !_rpcClient.IsConnected) return;
+        await RemoveTasksAsync(new[] { task });
+    }
+
+    public async Task RemoveTasksAsync(IReadOnlyList<TaskItemViewModel> tasks)
+    {
+        if (tasks.Count == 0 || !_rpcClient.IsConnected) return;
+        try
+        {
+            foreach (var task in tasks.ToArray())
+            {
+                if (task.Status is DownloadTaskStatus.Complete or DownloadTaskStatus.Error or DownloadTaskStatus.Removed)
+                    await _rpcClient.RemoveDownloadResultAsync(task.Gid);
+                else
+                    await _rpcClient.RemoveAsync(task.Gid, force: true);
+
+                if (ReferenceEquals(SelectedTask, task))
+                {
+                    SelectedTask = null;
+                    IsDetailPaneOpen = false;
+                }
             }
         }
         catch (Exception ex)
         {
             ShowBanner($"删除任务失败：{ex.Message}", InfoBarSeverity.Error);
+        }
+    }
+
+    [RelayCommand]
+    private async Task StartSelectedAsync()
+    {
+        if (!_rpcClient.IsConnected) return;
+        var targets = _selectedTasks.Where(t => t.CanResume).ToArray();
+        if (targets.Length == 0 && SelectedTask is { CanResume: true } single) targets = [single];
+        foreach (var t in targets)
+        {
+            try { await _rpcClient.UnpauseAsync(t.Gid); }
+            catch (Exception ex) { ShowBanner($"开始任务失败：{ex.Message}", InfoBarSeverity.Error); }
+        }
+    }
+
+    [RelayCommand]
+    private async Task PauseSelectedAsync()
+    {
+        if (!_rpcClient.IsConnected) return;
+        var targets = _selectedTasks.Where(t => t.CanPause).ToArray();
+        if (targets.Length == 0 && SelectedTask is { CanPause: true } single) targets = [single];
+        foreach (var t in targets)
+        {
+            try { await _rpcClient.PauseAsync(t.Gid); }
+            catch (Exception ex) { ShowBanner($"暂停任务失败：{ex.Message}", InfoBarSeverity.Error); }
+        }
+    }
+
+    [RelayCommand]
+    private async Task RetrySelectedAsync()
+    {
+        var targets = _selectedTasks.Where(t => t.CanRetry).ToArray();
+        if (targets.Length == 0 && SelectedTask is { CanRetry: true } single) targets = [single];
+        foreach (var t in targets)
+            await RetryTaskAsync(t);
+    }
+
+    public async Task MoveTaskPositionAsync(TaskItemViewModel? task, int pos, string how)
+    {
+        if (task is null || !_rpcClient.IsConnected) return;
+        try
+        {
+            await _rpcClient.ChangePositionAsync(task.Gid, pos, how);
+        }
+        catch (Exception ex)
+        {
+            ShowBanner($"调整队列位置失败：{ex.Message}", InfoBarSeverity.Warning);
         }
     }
 
@@ -631,7 +978,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{task.PrimaryFilePath}\"") { UseShellExecute = true });
             }
-            else if (!string.IsNullOrWhiteSpace(task.Dir) && Directory.Exists(task.Dir))
+            else if (!string.IsNullOrWhiteSpace(task.Dir) && task.Dir != "—" && Directory.Exists(task.Dir))
             {
                 Process.Start(new ProcessStartInfo("explorer.exe", $"\"{task.Dir}\"") { UseShellExecute = true });
             }
@@ -641,12 +988,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             ShowBanner($"无法打开所在目录：{ex.Message}", InfoBarSeverity.Warning);
         }
     }
-
-    [RelayCommand]
-    private Task StartSelectedAsync() => ResumeTaskAsync(SelectedTask);
-
-    [RelayCommand]
-    private Task PauseSelectedAsync() => PauseTaskAsync(SelectedTask);
 
     [RelayCommand]
     public async Task PauseAllAsync()
@@ -685,12 +1026,94 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var settings = _settingsStore.Current;
         settings.PreventSleepWhileDownloading = !settings.PreventSleepWhileDownloading;
-        _powerService.UpdateDownloadActivity(ActiveBadgeCount > 0, settings.PreventSleepWhileDownloading);
+        _powerService.UpdateDownloadActivity(ActiveBadgeCount, WaitingBadgeCount, settings.PreventSleepWhileDownloading);
+        IsKeepingAwake = _powerService.IsKeepingAwake;
+        RefreshKeepAwakeDisplay();
         _ = _settingsStore.SaveAsync(settings);
     }
 
     [RelayCommand]
+    private async Task ApplyQuickSpeedLimitAsync()
+    {
+        var dl = string.IsNullOrWhiteSpace(QuickMaxDownloadLimit) ? "0" : QuickMaxDownloadLimit.Trim();
+        var ul = string.IsNullOrWhiteSpace(QuickMaxUploadLimit) ? "0" : QuickMaxUploadLimit.Trim();
+        _settingsStore.Current.DefaultMaxDownloadLimit = dl;
+        _settingsStore.Current.DefaultMaxUploadLimit = ul;
+        await _settingsStore.SaveAsync(_settingsStore.Current);
+        if (_rpcClient.IsConnected)
+        {
+            try
+            {
+                await _rpcClient.ChangeGlobalOptionAsync(new Dictionary<string, string>
+                {
+                    ["max-overall-download-limit"] = dl,
+                    ["max-overall-upload-limit"] = ul
+                });
+                ShowBanner($"全局限速已应用（下载 {dl} / 上传 {ul}）。", InfoBarSeverity.Success);
+            }
+            catch (Exception ex)
+            {
+                ShowBanner($"应用全局限速失败：{ex.Message}", InfoBarSeverity.Error);
+            }
+        }
+    }
+
+    [RelayCommand]
     private void CloseDetailPane() => IsDetailPaneOpen = false;
+
+    public void OpenTaskDetails(TaskItemViewModel? task)
+    {
+        if (task is null) return;
+        SelectedTask = task;
+        IsDetailPaneOpen = true;
+    }
+
+    // Detail Files quick-selection commands
+    [RelayCommand]
+    private void SelectAllDetailFiles()
+    {
+        foreach (var f in DetailFiles) f.IsSelected = true;
+    }
+
+    [RelayCommand]
+    private void UnselectAllDetailFiles()
+    {
+        foreach (var f in DetailFiles) f.IsSelected = false;
+    }
+
+    [RelayCommand]
+    private void InvertDetailFiles()
+    {
+        foreach (var f in DetailFiles) f.IsSelected = !f.IsSelected;
+    }
+
+    [RelayCommand]
+    private void FilterDetailFilesByCategory(string category)
+    {
+        HashSet<string>? set = category switch
+        {
+            "video" => VideoExts,
+            "audio" => AudioExts,
+            "image" => ImageExts,
+            "document" => DocExts,
+            "archive" => ArchiveExts,
+            _ => null
+        };
+        if (set is null) return;
+        foreach (var f in DetailFiles)
+            f.IsSelected = set.Contains(f.Extension);
+    }
+
+    public void FilterDetailFilesByExtension(string extensionText)
+    {
+        var exts = extensionText
+            .Split([',', ';', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(e => e.StartsWith('.') ? e.ToLowerInvariant() : "." + e.ToLowerInvariant())
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        if (exts.Count == 0) return;
+        foreach (var f in DetailFiles)
+            f.IsSelected = exts.Contains(f.Extension);
+    }
 
     [RelayCommand]
     private async Task ApplyFileSelectionAsync()
@@ -708,7 +1131,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 ["select-file"] = string.Join(",", indices)
             });
-            ShowBanner("已应用 BT 文件选择。", InfoBarSeverity.Success);
+            ShowBanner("已应用文件选择。", InfoBarSeverity.Success);
         }
         catch (Exception ex)
         {
@@ -724,12 +1147,32 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             var opts = new Dictionary<string, string>
             {
-                ["max-download-limit"] = string.IsNullOrWhiteSpace(DetailMaxDownloadLimit) ? "0" : DetailMaxDownloadLimit.Trim()
+                ["max-download-limit"] = string.IsNullOrWhiteSpace(DetailMaxDownloadLimit) ? "0" : DetailMaxDownloadLimit.Trim(),
+                ["max-upload-limit"] = string.IsNullOrWhiteSpace(DetailMaxUploadLimit) ? "0" : DetailMaxUploadLimit.Trim(),
+                ["lowest-speed-limit"] = string.IsNullOrWhiteSpace(DetailLowestSpeedLimit) ? "0" : DetailLowestSpeedLimit.Trim(),
+                ["bt-max-peers"] = string.IsNullOrWhiteSpace(DetailBtMaxPeers) ? "55" : DetailBtMaxPeers.Trim(),
+                ["bt-request-peer-speed-limit"] = string.IsNullOrWhiteSpace(DetailBtRequestPeerSpeedLimit) ? "50K" : DetailBtRequestPeerSpeedLimit.Trim(),
+                ["bt-remove-unselected-file"] = DetailBtRemoveUnselectedFile ? "true" : "false"
             };
+
+            if (!string.IsNullOrWhiteSpace(DetailAllProxy)) opts["all-proxy"] = DetailAllProxy.Trim();
+            if (!string.IsNullOrWhiteSpace(DetailReferer)) opts["referer"] = DetailReferer.Trim();
+            if (!string.IsNullOrWhiteSpace(DetailUserAgent)) opts["user-agent"] = DetailUserAgent.Trim();
+
             if (task.Status != DownloadTaskStatus.Active)
             {
-                opts["split"] = Math.Clamp((int)Math.Round(DetailSplit), 1, 64).ToString();
+                if (!string.IsNullOrWhiteSpace(DetailDir) && DetailDir != "—")
+                    opts["dir"] = DetailDir.Trim();
+                opts["split"] = Math.Clamp((int)Math.Round(DetailSplit), 1, 64).ToString(CultureInfo.InvariantCulture);
+                opts["max-connection-per-server"] = Math.Clamp((int)Math.Round(DetailMaxConnectionPerServer), 1, 16).ToString(CultureInfo.InvariantCulture);
+                if (!string.IsNullOrWhiteSpace(DetailMinSplitSize))
+                    opts["min-split-size"] = DetailMinSplitSize.Trim();
+                if (!string.IsNullOrWhiteSpace(DetailSeedRatio))
+                    opts["seed-ratio"] = DetailSeedRatio.Trim();
+                if (!string.IsNullOrWhiteSpace(DetailSeedTime))
+                    opts["seed-time"] = DetailSeedTime.Trim();
             }
+
             await _rpcClient.ChangeOptionAsync(task.Gid, opts);
             DetailOptionStatusMessage = "任务选项已应用。";
         }
@@ -739,7 +1182,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void ShowBanner(string message, InfoBarSeverity severity)
+    public void ShowBanner(string message, InfoBarSeverity severity)
     {
         BannerMessage = message;
         BannerSeverity = severity;
@@ -755,6 +1198,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _engineManager.StatusChanged -= OnEngineStatusChanged;
         _rpcClient.TaskEvent -= OnAria2TaskEvent;
         _powerService.KeepAwakeChanged -= OnKeepAwakeChanged;
+        _settingsStore.SettingsChanged -= OnSettingsChanged;
         if (_windowController is not null)
             _windowController.WindowVisibilityForUiChanged -= OnWindowVisibilityChanged;
         _activationQueue.ActivationPayloadReceived -= OnActivationPayloadReceived;

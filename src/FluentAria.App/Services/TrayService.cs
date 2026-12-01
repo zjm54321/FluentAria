@@ -61,6 +61,7 @@ public sealed class TrayService(ISettingsStore settingsStore) : ITrayService
             };
             _icon.ForceCreate(enablesEfficiencyMode: false);
             settingsStore.SettingsChanged += OnSettingsChanged;
+            SyncKeepAwakeSetting();
         }
         catch
         {
@@ -80,19 +81,21 @@ public sealed class TrayService(ISettingsStore settingsStore) : ITrayService
         Command = new RelayCommand(action)
     };
 
-    private void OnSettingsChanged(object? sender, AppSettings settings) => Dispatch(() =>
+    private void SyncKeepAwakeSetting()
     {
-        if (_keepAwakeItem is not null) _keepAwakeItem.IsChecked = settings.PreventSleepWhileDownloading;
-    });
+        if (_keepAwakeItem is not null)
+            _keepAwakeItem.IsChecked = settingsStore.Current.PreventSleepWhileDownloading;
+    }
+
+    private void OnSettingsChanged(object? sender, AppSettings settings) => Dispatch(SyncKeepAwakeSetting);
 
     public void UpdateStatus(Aria2GlobalStat stat, bool isKeepingAwake) => Dispatch(() =>
     {
         if (_disposed || _icon is null) return;
-        var text = $"FluentAria · ↓ {FormatSpeed(stat.DownloadSpeed)} · {stat.NumActive} 个任务"
-            + (isKeepingAwake ? " · 保活中" : string.Empty);
-        _icon.ToolTipText = text.Length > 63 ? text[..63] : text;
-        if (_keepAwakeItem is not null)
-            _keepAwakeItem.IsChecked = settingsStore.Current.PreventSleepWhileDownloading;
+        var text = $"FluentAria · ↓ {FormatSpeed(stat.DownloadSpeed)} · {stat.NumActive}/{stat.NumWaiting}"
+            + (isKeepingAwake ? " · 防睡眠" : string.Empty);
+        _icon.ToolTipText = text.Length >= 63 ? text[..62] : text;
+        SyncKeepAwakeSetting();
     });
 
     private static string FormatSpeed(long speed)

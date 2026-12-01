@@ -1,7 +1,9 @@
 using FluentAria.App.Contracts;
 using FluentAria.Core.Models;
+using Microsoft.UI.Composition.SystemBackdrops;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Windows.UI;
 using Windows.UI.ViewManagement;
@@ -14,6 +16,9 @@ public sealed class AppThemeService : IAppThemeService, IDisposable
     private Window? _window;
     private FrameworkElement? _rootElement;
     private DispatcherQueue? _dispatcher;
+    private Brush? _previousRootBackground;
+    private readonly SolidColorBrush _fallbackBackground = new();
+    private bool _usesFallbackBackground;
     private bool _disposed;
 
     public ThemePreference CurrentTheme { get; private set; } = ThemePreference.Default;
@@ -25,6 +30,7 @@ public sealed class AppThemeService : IAppThemeService, IDisposable
         if (_disposed) return;
         _uiSettings.ColorValuesChanged -= OnColorValuesChanged;
         if (_rootElement is not null) _rootElement.ActualThemeChanged -= OnActualThemeChanged;
+        ApplyFallbackBackground(false);
         _window = window;
         _rootElement = rootElement;
         _dispatcher = window.DispatcherQueue;
@@ -45,6 +51,7 @@ public sealed class AppThemeService : IAppThemeService, IDisposable
 
     private void OnActualThemeChanged(FrameworkElement sender, object args)
     {
+        if (_usesFallbackBackground) ApplyFallbackBackground(true);
         UpdateCaptionColors();
         ThemeChanged?.Invoke(this, EventArgs.Empty);
     }
@@ -59,29 +66,70 @@ public sealed class AppThemeService : IAppThemeService, IDisposable
             _ => ElementTheme.Default
         };
 
-        try
-        {
-            if (OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000)
-                && Microsoft.UI.Composition.SystemBackdrops.MicaController.IsSupported())
-            {
-                _window.SystemBackdrop ??= new MicaBackdrop
-                {
-                    Kind = Microsoft.UI.Composition.SystemBackdrops.MicaKind.BaseAlt
-                };
-            }
-            else
-            {
-                _window.SystemBackdrop = null;
-            }
-        }
-        catch (Exception ex)
-        {
-            Serilog.Log.Debug(ex, "Mica is unavailable; using the XAML background");
-            _window.SystemBackdrop = null;
-        }
+        ApplySystemBackdrop();
 
         UpdateCaptionColors();
         ThemeChanged?.Invoke(this, EventArgs.Empty);
+    }
+
+    private void ApplySystemBackdrop()
+    {
+        if (_window is null) return;
+        try
+        {
+            if (!OperatingSystem.IsWindowsVersionAtLeast(10, 0, 22000) || !MicaController.IsSupported())
+            {
+                _window.SystemBackdrop = null;
+                ApplyFallbackBackground(true);
+                return;
+            }
+
+            if (_window.SystemBackdrop is not MicaBackdrop { Kind: MicaKind.BaseAlt })
+                _window.SystemBackdrop = new MicaBackdrop { Kind = MicaKind.BaseAlt };
+            ApplyFallbackBackground(false);
+        }
+        catch (Exception ex)
+        {
+            Serilog.Log.Debug(ex, "Mica BaseAlt is unavailable; trying Mica Base");
+            _window.SystemBackdrop = null;
+            try
+            {
+                _window.SystemBackdrop = new MicaBackdrop { Kind = MicaKind.Base };
+                ApplyFallbackBackground(false);
+            }
+            catch (Exception fallbackException)
+            {
+                Serilog.Log.Debug(fallbackException, "Mica is unavailable; using a solid background");
+                _window.SystemBackdrop = null;
+                ApplyFallbackBackground(true);
+            }
+        }
+    }
+
+    private void ApplyFallbackBackground(bool useFallback)
+    {
+        if (_rootElement is not Panel panel) return;
+        if (useFallback)
+        {
+            if (!_usesFallbackBackground) _previousRootBackground = panel.Background;
+            _fallbackBackground.Color = IsDarkTheme()
+                ? Color.FromArgb(255, 32, 32, 32) : Color.FromArgb(255, 243, 243, 243);
+            panel.Background = _fallbackBackground;
+            _usesFallbackBackground = true;
+        }
+        else if (_usesFallbackBackground)
+        {
+            if (panel.Background == _fallbackBackground) panel.Background = _previousRootBackground;
+            _previousRootBackground = null;
+            _usesFallbackBackground = false;
+        }
+    }
+
+    private bool IsDarkTheme()
+    {
+        var foreground = _uiSettings.GetColorValue(UIColorType.Foreground);
+        return CurrentTheme == ThemePreference.Dark
+            || (CurrentTheme == ThemePreference.Default && (foreground.R + foreground.G + foreground.B > 382));
     }
 
     private void UpdateCaptionColors()
@@ -89,9 +137,7 @@ public sealed class AppThemeService : IAppThemeService, IDisposable
         if (_disposed || _window is null || _rootElement is null
             || !Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported()) return;
 
-        var foreground = _uiSettings.GetColorValue(UIColorType.Foreground);
-        bool dark = CurrentTheme == ThemePreference.Dark
-            || (CurrentTheme == ThemePreference.Default && (foreground.R + foreground.G + foreground.B > 382));
+        bool dark = IsDarkTheme();
         var titleBar = _window.AppWindow.TitleBar;
         titleBar.ButtonForegroundColor = dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
         titleBar.ButtonHoverForegroundColor = titleBar.ButtonForegroundColor;
@@ -101,9 +147,9 @@ public sealed class AppThemeService : IAppThemeService, IDisposable
         titleBar.ButtonBackgroundColor = Microsoft.UI.Colors.Transparent;
         titleBar.ButtonInactiveBackgroundColor = Microsoft.UI.Colors.Transparent;
         titleBar.ButtonHoverBackgroundColor = dark
-            ? Color.FromArgb(36, 255, 255, 255) : Color.FromArgb(24, 0, 0, 0);
+            ? Color.FromArgb(20, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0);
         titleBar.ButtonPressedBackgroundColor = dark
-            ? Color.FromArgb(24, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0);
+            ? Color.FromArgb(16, 255, 255, 255) : Color.FromArgb(12, 0, 0, 0);
     }
 
     private void Dispatch(Action action)
@@ -118,6 +164,7 @@ public sealed class AppThemeService : IAppThemeService, IDisposable
         _disposed = true;
         _uiSettings.ColorValuesChanged -= OnColorValuesChanged;
         if (_rootElement is not null) _rootElement.ActualThemeChanged -= OnActualThemeChanged;
+        ApplyFallbackBackground(false);
         _rootElement = null;
         _window = null;
     }

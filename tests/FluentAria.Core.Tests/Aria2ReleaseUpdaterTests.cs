@@ -1,4 +1,5 @@
 using System.Net;
+using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -11,6 +12,52 @@ namespace FluentAria.Core.Tests;
 public sealed class Aria2ReleaseUpdaterTests
 {
     private const string Hash = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+
+    [Theory]
+    [InlineData("3.1.2", "3.1.3", true)]
+    [InlineData("3.1.2", "3.1.2", false)]
+    [InlineData("3.1.3", "3.1.2", false)]
+    [InlineData("v3.1.2", "v3.1.3", true)]
+    [InlineData(" V3.1.2 ", " v3.1.2.0 ", false)]
+    [InlineData("3.1", "3.1.0", false)]
+    [InlineData("3.1.0.0", "3.1.0.1", true)]
+    [InlineData("3.9.0", "3.10.0", true)]
+    [InlineData(null, "3.1.2", true)]
+    [InlineData("", "3.1.2", true)]
+    [InlineData("3.1.2", null, false)]
+    [InlineData("3.1.2", "invalid", false)]
+    [InlineData("invalid", "3.1.2", false)]
+    public void ComparesNormalizedSemanticVersions(string? installed, string? latest, bool expected)
+    {
+        using var http = new HttpClient();
+        Assert.Equal(expected, new Aria2ReleaseUpdater(http).IsUpdateAvailable(installed, latest));
+    }
+
+    [Theory]
+    [InlineData("aria2 version 3.1.2 (aria2-next build)\r\nEnabled Features: HTTPS", "3.1.2")]
+    [InlineData("aria2-next 3.1.2.4 release\n", "3.1.2.4")]
+    [InlineData("aria2 version 3.1\n", "3.1")]
+    [InlineData("11.0.100-preview.1\r\n", "11.0.100")]
+    [InlineData("aria2-next unknown\n", "unknown")]
+    [InlineData("", null)]
+    public void InstalledVersionParsingExtractsSemVerFromFirstLine(string output, string? expected)
+    {
+        var parse = typeof(Aria2ReleaseUpdater).GetMethod("ParseInstalledVersion", BindingFlags.Static | BindingFlags.NonPublic)!;
+        Assert.Equal(expected, (string?)parse.Invoke(null, [output]));
+    }
+
+    [Fact]
+    public async Task InstalledVersionQueriesExecutableAndReturnsNullForMissingFile()
+    {
+        using var directory = new TestDirectory();
+        using var http = new HttpClient();
+        var updater = new Aria2ReleaseUpdater(http);
+        Assert.Null(await updater.GetInstalledVersionAsync(directory.File("missing.exe")));
+        var dotnet = Path.GetFullPath(Path.Combine(RuntimeEnvironment.GetRuntimeDirectory(), "..", "..", "..", "dotnet.exe"));
+        var version = await updater.GetInstalledVersionAsync(dotnet);
+        Assert.NotNull(version);
+        Assert.Matches(@"^\d+\.\d+\.\d+(?:\.\d+)?$", version);
+    }
 
     [Theory]
     [InlineData("  ")]

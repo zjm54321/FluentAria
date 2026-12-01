@@ -25,6 +25,9 @@ public partial class App : Application
 
     public App()
     {
+        ConfigureLogging();
+        AppDomain.CurrentDomain.UnhandledException += OnDomainUnhandledException;
+        UnhandledException += OnUiUnhandledException;
         InitializeComponent();
     }
 
@@ -53,16 +56,34 @@ public partial class App : Application
         }
     }
 
-    private void ConfigureServices()
+    private static void ConfigureLogging()
     {
         var logDirectory = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
             "FluentAria", "logs");
         Directory.CreateDirectory(logDirectory);
         Log.Logger = new LoggerConfiguration().MinimumLevel.Information()
             .WriteTo.File(Path.Combine(logDirectory, "fluentaria-.log"),
-                rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7)
+                rollingInterval: RollingInterval.Day, retainedFileCountLimit: 7,
+                flushToDiskInterval: TimeSpan.FromSeconds(2), shared: true)
             .CreateLogger();
+        Log.Information("FluentAria starting (PID={Pid})", Environment.ProcessId);
+    }
 
+    private static void OnDomainUnhandledException(object sender, System.UnhandledExceptionEventArgs args)
+    {
+        Log.Error(args.ExceptionObject as Exception,
+            "Unhandled application exception (IsTerminating={IsTerminating}): {ExceptionObject}",
+            args.IsTerminating, args.ExceptionObject);
+        if (args.IsTerminating) Log.CloseAndFlush();
+    }
+
+    private static void OnUiUnhandledException(object sender, Microsoft.UI.Xaml.UnhandledExceptionEventArgs args)
+    {
+        Log.Error(args.Exception, "Unhandled UI exception: {Message}", args.Message);
+    }
+
+    private void ConfigureServices()
+    {
         var services = new ServiceCollection();
         services.AddLogging(builder => builder.AddSerilog(dispose: true));
         services.AddFluentAriaCore();

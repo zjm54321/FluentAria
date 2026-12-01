@@ -144,6 +144,11 @@ public sealed class Aria2JsonRpcClient : IAria2RpcClient
     public Task<string> UnpauseAsync(string gid, CancellationToken cancellationToken = default) => StringAsync("aria2.unpause", [gid], cancellationToken);
     public async Task UnpauseAllAsync(CancellationToken cancellationToken = default) => await InvokeAsync("aria2.unpauseAll", cancellationToken: cancellationToken);
     public Task<string> RemoveAsync(string gid, bool force = false, CancellationToken cancellationToken = default) => StringAsync(force ? "aria2.forceRemove" : "aria2.remove", [gid], cancellationToken);
+    public async Task<int> ChangePositionAsync(string gid, int pos, string how, CancellationToken cancellationToken = default)
+    {
+        var result = await InvokeAsync("aria2.changePosition", [gid, pos, how], cancellationToken);
+        return result.ValueKind == JsonValueKind.Number ? result.GetInt32() : int.Parse(result.GetString()!, CultureInfo.InvariantCulture);
+    }
     public async Task RemoveDownloadResultAsync(string gid, CancellationToken cancellationToken = default) => await InvokeAsync("aria2.removeDownloadResult", [gid], cancellationToken);
     public async Task PurgeDownloadResultAsync(CancellationToken cancellationToken = default) => await InvokeAsync("aria2.purgeDownloadResult", cancellationToken: cancellationToken);
     public async Task ShutdownAsync(bool force = false, CancellationToken cancellationToken = default) => await InvokeAsync(force ? "aria2.forceShutdown" : "aria2.shutdown", cancellationToken: cancellationToken);
@@ -153,6 +158,16 @@ public sealed class Aria2JsonRpcClient : IAria2RpcClient
     {
         var result = new Dictionary<string, object>();
         if (options is null) return result;
+        foreach (var (key, value) in options.CustomOptions)
+        {
+            if (string.IsNullOrWhiteSpace(value)) continue;
+            if (key == "header")
+            {
+                if (options.ExtraHeaders.Count == 0)
+                    result[key] = value.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+            }
+            else result[key] = value;
+        }
         void Add(string name, object? value) { if (value is not null) result[name] = Convert.ToString(value, CultureInfo.InvariantCulture)!; }
         Add("dir", options.Dir); Add("out", options.Out); Add("split", options.Split);
         Add("max-connection-per-server", options.MaxConnectionPerServer); Add("max-download-limit", options.MaxDownloadLimit);
@@ -181,7 +196,7 @@ public sealed class Aria2JsonRpcClient : IAria2RpcClient
 
     private static Aria2FileInfo ParseFile(JsonElement value) => new((int)Number(value, "index"), Text(value, "path"),
         Number(value, "length"), Number(value, "completedLength"), Boolean(value, "selected"),
-        Array(value, "uris").Select(uri => new Aria2UriInfo(Text(uri, "uri"), Text(uri, "status"))).ToArray());
+        Array(value, "uris").Select(uri => new Aria2UriInfo(Text(uri, "uri"), Text(uri, "status"))).ToArray(), OptionalText(value, "priority"));
     private static string? OptionalText(JsonElement value, string name) => value.TryGetProperty(name, out var property) && property.ValueKind != JsonValueKind.Null ? property.ToString() : null;
     private static string Text(JsonElement value, string name) => OptionalText(value, name) ?? "";
     private static long Number(JsonElement value, string name) => long.TryParse(Text(value, name), NumberStyles.Integer, CultureInfo.InvariantCulture, out var number) ? number : 0;

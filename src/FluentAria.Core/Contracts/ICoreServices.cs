@@ -38,6 +38,7 @@ public interface IAria2RpcClient : IAsyncDisposable
     Task<string> UnpauseAsync(string gid, CancellationToken cancellationToken = default);
     Task UnpauseAllAsync(CancellationToken cancellationToken = default);
     Task<string> RemoveAsync(string gid, bool force = false, CancellationToken cancellationToken = default);
+    Task<int> ChangePositionAsync(string gid, int pos, string how, CancellationToken cancellationToken = default);
     Task RemoveDownloadResultAsync(string gid, CancellationToken cancellationToken = default);
     Task PurgeDownloadResultAsync(CancellationToken cancellationToken = default);
     Task ShutdownAsync(bool force = false, CancellationToken cancellationToken = default);
@@ -64,6 +65,7 @@ public interface IAria2ReleaseUpdater
     Task<string?> GetInstalledVersionAsync(string executablePath, CancellationToken cancellationToken = default);
     Task<EngineReleaseInfo?> CheckLatestReleaseAsync(CancellationToken cancellationToken = default);
     Task<string> DownloadAndInstallAsync(EngineReleaseInfo release, string targetExecutablePath, IProgress<double>? progress = null, CancellationToken cancellationToken = default);
+    bool IsUpdateAvailable(string? installedVersion, string? latestVersion);
 }
 
 public interface ITorrentParserService
@@ -75,8 +77,10 @@ public interface ITorrentParserService
 public interface IPowerManagementService : IDisposable
 {
     bool IsKeepingAwake { get; }
+    string? ActiveReason { get; }
     event EventHandler<bool>? KeepAwakeChanged;
     void UpdateDownloadActivity(bool hasActiveDownloads, bool preventSleepEnabled);
+    void UpdateDownloadActivity(int activeCount, int waitingCount, bool preventSleepEnabled);
 }
 
 public interface IFileProtocolAssociationService

@@ -16,6 +16,34 @@ namespace FluentAria.Core.Engine;
 
 public sealed class Aria2EngineManager(IAria2RpcClient rpcClient, IAria2ReleaseUpdater releaseUpdater) : IAria2EngineManager
 {
+    // changeGlobalOption accepts download defaults plus these global options, not arbitrary startup settings.
+    // The application's log and session paths remain managed by BuildConfiguration.
+    private static readonly HashSet<string> RuntimeGlobalOptions = new(StringComparer.Ordinal)
+    {
+        "bt-max-open-files", "download-result", "keep-unfinished-download-result", "log-level",
+        "max-concurrent-downloads", "max-download-result", "max-overall-download-limit", "max-overall-upload-limit",
+        "optimize-concurrent-downloads", "save-cookies", "server-stat-of",
+        "all-proxy", "all-proxy-passwd", "all-proxy-user", "allow-overwrite", "allow-piece-length-change",
+        "always-resume", "async-dns", "auto-file-renaming", "bt-enable-hook-after-hash-check", "bt-enable-lpd",
+        "bt-exclude-tracker", "bt-external-ip", "bt-force-encryption", "bt-hash-check-seed", "bt-load-saved-metadata",
+        "bt-max-peers", "bt-metadata-only", "bt-min-crypto-level", "bt-prioritize-piece", "bt-remove-unselected-file",
+        "bt-request-peer-speed-limit", "bt-require-crypto", "bt-save-metadata", "bt-seed-unverified", "bt-stop-timeout",
+        "bt-tracker", "bt-tracker-connect-timeout", "bt-tracker-interval", "bt-tracker-timeout", "check-integrity",
+        "conditional-get", "connect-timeout", "content-disposition-default-utf8", "continue", "dir", "dry-run",
+        "enable-http-keep-alive", "enable-http-pipelining", "enable-mmap", "enable-peer-exchange", "file-allocation",
+        "follow-metalink", "follow-torrent", "force-save", "ftp-passwd", "ftp-pasv", "ftp-proxy", "ftp-proxy-passwd",
+        "ftp-proxy-user", "ftp-reuse-connection", "ftp-type", "ftp-user", "gid", "hash-check-only", "header",
+        "http-accept-gzip", "http-auth-challenge", "http-no-cache", "http-passwd", "http-proxy", "http-proxy-passwd",
+        "http-proxy-user", "http-user", "https-proxy", "https-proxy-passwd", "https-proxy-user", "lowest-speed-limit",
+        "max-connection-per-server", "max-download-limit", "max-file-not-found", "max-mmap-limit",
+        "max-resume-failure-tries", "max-tries", "max-upload-limit", "metalink-base-uri", "metalink-enable-unique-protocol",
+        "metalink-language", "metalink-location", "metalink-os", "metalink-preferred-protocol", "metalink-version",
+        "min-split-size", "no-file-allocation-limit", "no-netrc", "no-proxy", "parameterized-uri", "pause-metadata",
+        "piece-length", "proxy-method", "realtime-chunk-checksum", "referer", "remote-time", "remove-control-file",
+        "retry-wait", "reuse-uri", "rpc-save-upload-metadata", "seed-ratio", "seed-time", "split", "ssh-host-key-md",
+        "stream-piece-selector", "timeout", "uri-selector", "use-head", "user-agent"
+    };
+
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private Process? _process;
     private SafeFileHandle? _job;
@@ -137,6 +165,7 @@ public sealed class Aria2EngineManager(IAria2RpcClient rpcClient, IAria2ReleaseU
         {
             ["enable-rpc"] = "true", ["rpc-listen-port"] = CurrentRpcPort.ToString(CultureInfo.InvariantCulture),
             ["rpc-secret"] = CurrentRpcSecret, ["rpc-allow-origin-all"] = "true", ["rpc-listen-all"] = "false",
+            ["rpc-secure"] = "false", ["rpc-user"] = "", ["rpc-passwd"] = "", ["daemon"] = "false",
             ["input-file"] = Path.Combine(ConfigDirectory, "aria2.session"), ["save-session"] = Path.Combine(ConfigDirectory, "aria2.session"),
             ["save-session-interval"] = "30", ["log"] = Path.Combine(ConfigDirectory, "aria2.log"), ["log-level"] = "warn",
             ["listen-port"] = settings.BtPort.ToString(CultureInfo.InvariantCulture), ["dht-listen-port"] = settings.BtPort.ToString(CultureInfo.InvariantCulture),
@@ -149,16 +178,31 @@ public sealed class Aria2EngineManager(IAria2RpcClient rpcClient, IAria2ReleaseU
         }
     }
 
-    private static Dictionary<string, string> BuildGlobalOptions(AppSettings settings) => new()
+    private static Dictionary<string, string> BuildGlobalOptions(AppSettings settings)
     {
-        ["dir"] = settings.DownloadDirectory,
-        ["split"] = settings.DefaultSplit.ToString(CultureInfo.InvariantCulture),
-        ["max-connection-per-server"] = settings.DefaultMaxConnectionPerServer.ToString(CultureInfo.InvariantCulture),
-        ["max-concurrent-downloads"] = settings.DefaultMaxConcurrentDownloads.ToString(CultureInfo.InvariantCulture),
-        ["max-overall-download-limit"] = settings.DefaultMaxDownloadLimit, ["max-overall-upload-limit"] = settings.DefaultMaxUploadLimit,
-        ["user-agent"] = settings.UserAgent, ["seed-ratio"] = settings.SeedRatio, ["all-proxy"] = settings.ProxyUrl,
-        ["bt-tracker"] = settings.BtTrackers.Replace("\r\n", ",").Replace('\n', ',').Replace('\r', ',')
-    };
+        var options = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["continue"] = "true"
+        };
+        foreach (var (key, value) in settings.ExtraAria2Options)
+        {
+            if (string.IsNullOrWhiteSpace(value)) continue;
+            options[key] = key is "bt-tracker" or "bt-exclude-tracker" ? NormalizeTrackers(value) : value;
+        }
+        options["dir"] = settings.DownloadDirectory;
+        options["split"] = settings.DefaultSplit.ToString(CultureInfo.InvariantCulture);
+        options["max-connection-per-server"] = settings.DefaultMaxConnectionPerServer.ToString(CultureInfo.InvariantCulture);
+        options["max-concurrent-downloads"] = settings.DefaultMaxConcurrentDownloads.ToString(CultureInfo.InvariantCulture);
+        options["max-overall-download-limit"] = settings.DefaultMaxDownloadLimit;
+        options["max-overall-upload-limit"] = settings.DefaultMaxUploadLimit;
+        options["user-agent"] = settings.UserAgent;
+        options["seed-ratio"] = settings.SeedRatio;
+        options["all-proxy"] = settings.ProxyUrl;
+        options["bt-tracker"] = NormalizeTrackers(settings.BtTrackers);
+        return options;
+    }
+
+    private static string NormalizeTrackers(string value) => value.Replace("\r\n", ",").Replace('\n', ',').Replace('\r', ',');
 
     private unsafe void LaunchInJob(string configPath)
     {
@@ -249,7 +293,9 @@ public sealed class Aria2EngineManager(IAria2RpcClient rpcClient, IAria2ReleaseU
         finally { _lifecycleGate.Release(); }
     }
 
-    public Task ApplyGlobalOptionsAsync(AppSettings settings, CancellationToken cancellationToken = default) => rpcClient.ChangeGlobalOptionAsync(BuildGlobalOptions(settings), cancellationToken);
+    public Task ApplyGlobalOptionsAsync(AppSettings settings, CancellationToken cancellationToken = default) =>
+        rpcClient.ChangeGlobalOptionAsync(BuildGlobalOptions(settings).Where(option => RuntimeGlobalOptions.Contains(option.Key))
+            .ToDictionary(option => option.Key, option => option.Value, StringComparer.Ordinal), cancellationToken);
 
     public static AppSettings ImportLegacyConfig(string confPath, AppSettings settings)
     {
@@ -262,6 +308,10 @@ public sealed class Aria2EngineManager(IAria2RpcClient rpcClient, IAria2ReleaseU
             if (separator < 1) continue;
             var key = trimmed[..separator].Trim();
             var value = trimmed[(separator + 1)..].Trim();
+            if (key.Length == 0 || !char.IsAsciiLetter(key[0]) || key.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '-')) continue;
+            if (value.Length == 0 && (key.StartsWith("rpc-", StringComparison.Ordinal) ||
+                key is "enable-rpc" or "dir" or "input-file" or "save-session" or "log" or "conf-path")) continue;
+            settings.ExtraAria2Options[key] = value;
             var integer = int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var number);
             var boolean = value.Equals("true", StringComparison.OrdinalIgnoreCase) || value == "1";
             switch (key)
