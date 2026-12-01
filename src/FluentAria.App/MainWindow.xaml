@@ -2,9 +2,161 @@
     x:Class="FluentAria.App.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FluentAria.App.Controls"
+    xmlns:ic="using:FluentIcons.WinUI"
     xmlns:winex="using:WinUIEx"
     Title="FluentAria">
+
     <Grid x:Name="RootElement">
-        <TextBlock Text="FluentAria Skeleton" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <Grid.RowDefinitions>
+            <RowDefinition Height="48" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 扩展标题栏（Mica 透明透出） -->
+        <Grid Grid.Row="0" Padding="14,0,0,0">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+                <ColumnDefinition x:Name="CaptionInsetColumn" Width="138" />
+            </Grid.ColumnDefinitions>
+
+            <!-- 应用图标与标题 -->
+            <StackPanel
+                Grid.Column="0"
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="10">
+                <Image
+                    Width="20"
+                    Height="20"
+                    Source="ms-appx:///Assets/AppIcon/app-48.png" />
+                <TextBlock
+                    VerticalAlignment="Center"
+                    Style="{StaticResource BodyStrongTextBlockStyle}"
+                    Text="FluentAria" />
+            </StackPanel>
+
+            <!-- 标题栏可拖拽区域 -->
+            <Border
+                x:Name="TitleBarDragRegion"
+                Grid.Column="1"
+                HorizontalAlignment="Stretch"
+                VerticalAlignment="Stretch"
+                Background="Transparent" />
+
+            <!-- 右侧实时速率与状态胶囊 -->
+            <StackPanel
+                Grid.Column="2"
+                Margin="0,0,8,0"
+                VerticalAlignment="Center"
+                Orientation="Horizontal"
+                Spacing="8">
+
+                <!-- 全局实时速率胶囊 -->
+                <Border Style="{StaticResource HeaderStatusPillStyle}">
+                    <StackPanel Orientation="Horizontal" Spacing="10">
+                        <TextBlock
+                            Foreground="{ThemeResource SpeedDownAccentBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind ViewModel.GlobalDownloadSpeedText, Mode=OneWay}" />
+                        <TextBlock
+                            Style="{StaticResource CaptionSubtleTextBlockStyle}"
+                            Text="·" />
+                        <TextBlock
+                            Foreground="{ThemeResource SpeedUpAccentBrush}"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind ViewModel.GlobalUploadSpeedText, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+
+                <!-- 防休眠保活胶囊 -->
+                <controls:StatusBadge
+                    Shape="Pill"
+                    Text="防休眠中"
+                    Tone="Caution"
+                    Visibility="{x:Bind BoolToVisibility(ViewModel.IsKeepingAwake), Mode=OneWay}" />
+
+                <!-- Aria2 Next 引擎状态胶囊 -->
+                <controls:StatusBadge
+                    Shape="Pill"
+                    Text="{x:Bind ViewModel.EnginePillText, Mode=OneWay}"
+                    Tone="{x:Bind ViewModel.EnginePillTone, Mode=OneWay}" />
+            </StackPanel>
+        </Grid>
+
+        <!-- 主导航壳层 -->
+        <NavigationView
+            x:Name="MainNavView"
+            Grid.Row="1"
+            CompactPaneLength="48"
+            IsBackButtonVisible="Collapsed"
+            IsPaneToggleButtonVisible="True"
+            IsSettingsVisible="False"
+            OpenPaneLength="216"
+            PaneDisplayMode="Auto"
+            SelectionChanged="OnNavSelectionChanged">
+
+            <NavigationView.MenuItems>
+                <NavigationViewItem Content="正在下载" Tag="Downloading">
+                    <NavigationViewItem.Icon>
+                        <ic:SymbolIcon Symbol="ArrowDownload" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.InfoBadge>
+                        <InfoBadge
+                            Value="{x:Bind ViewModel.ActiveBadgeCount, Mode=OneWay}"
+                            Visibility="{x:Bind CountToVisibility(ViewModel.ActiveBadgeCount), Mode=OneWay}" />
+                    </NavigationViewItem.InfoBadge>
+                </NavigationViewItem>
+
+                <NavigationViewItem Content="等待与暂停" Tag="Waiting">
+                    <NavigationViewItem.Icon>
+                        <ic:SymbolIcon Symbol="PauseCircle" />
+                    </NavigationViewItem.Icon>
+                    <NavigationViewItem.InfoBadge>
+                        <InfoBadge
+                            Value="{x:Bind ViewModel.WaitingBadgeCount, Mode=OneWay}"
+                            Visibility="{x:Bind CountToVisibility(ViewModel.WaitingBadgeCount), Mode=OneWay}" />
+                    </NavigationViewItem.InfoBadge>
+                </NavigationViewItem>
+
+                <NavigationViewItem Content="已完成与停止" Tag="Stopped">
+                    <NavigationViewItem.Icon>
+                        <ic:SymbolIcon Symbol="CheckmarkCircle" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
+                <NavigationViewItemSeparator />
+
+                <NavigationViewItem Content="引擎状态" Tag="EngineStatus">
+                    <NavigationViewItem.Icon>
+                        <ic:SymbolIcon Symbol="Pulse" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.MenuItems>
+
+            <NavigationView.FooterMenuItems>
+                <NavigationViewItem Content="Aria2 设置" Tag="Aria2Settings">
+                    <NavigationViewItem.Icon>
+                        <ic:SymbolIcon Symbol="Options" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
+                <NavigationViewItem Content="应用设置" Tag="AppSettings">
+                    <NavigationViewItem.Icon>
+                        <ic:SymbolIcon Symbol="Settings" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+            </NavigationView.FooterMenuItems>
+
+            <Border
+                Background="{ThemeResource ContentFrameSurfaceBrush}"
+                BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                BorderThickness="1,1,0,0"
+                CornerRadius="{StaticResource ContentSurfaceCornerRadius}">
+                <Frame x:Name="ContentFrame" />
+            </Border>
+        </NavigationView>
     </Grid>
 </winex:WindowEx>

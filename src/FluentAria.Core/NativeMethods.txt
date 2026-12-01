@@ -2,6 +2,8 @@ SetThreadExecutionState
 CreateJobObjectW
 SetInformationJobObject
 AssignProcessToJobObject
+JOBOBJECT_EXTENDED_LIMIT_INFORMATION
+JOB_OBJECT_LIMIT
 SHChangeNotify
 EmptyWorkingSet
 GetCurrentProcess

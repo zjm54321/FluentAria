@@ -1,0 +1,199 @@
+<Page
+    x:Class="FluentAria.App.Views.EngineStatusPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FluentAria.App.Controls"
+    xmlns:ic="using:FluentIcons.WinUI"
+    xmlns:lvc="using:LiveChartsCore.SkiaSharpView.WinUI">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel
+            MaxWidth="1040"
+            Padding="28,20,28,32"
+            Spacing="20">
+
+            <!-- 标题与状态操作 -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Orientation="Horizontal" Spacing="12">
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Style="{StaticResource TitleTextBlockStyle}"
+                        Text="引擎状态" />
+                    <controls:StatusBadge
+                        VerticalAlignment="Center"
+                        Shape="Pill"
+                        Text="{x:Bind ViewModel.EngineStateLabel, Mode=OneWay}"
+                        Tone="{x:Bind ViewModel.EngineStateTone, Mode=OneWay}" />
+                </StackPanel>
+
+                <StackPanel
+                    Grid.Column="1"
+                    Orientation="Horizontal"
+                    Spacing="8">
+                    <Button
+                        Command="{x:Bind ViewModel.StartEngineCommand}"
+                        IsEnabled="{x:Bind ViewModel.IsEngineRunning, Mode=OneWay, Converter={StaticResource InvertedBoolConverter}}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <ic:SymbolIcon FontSize="15" Symbol="Play" />
+                            <TextBlock Text="启动引擎" />
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{x:Bind ViewModel.RestartEngineCommand}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <ic:SymbolIcon FontSize="15" Symbol="ArrowSync" />
+                            <TextBlock Text="重启引擎" />
+                        </StackPanel>
+                    </Button>
+                    <Button Command="{x:Bind ViewModel.CheckUpdateCommand}" IsEnabled="{x:Bind ViewModel.IsCheckingUpdate, Mode=OneWay, Converter={StaticResource InvertedBoolConverter}}">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <ic:SymbolIcon FontSize="15" Symbol="ArrowDownload" />
+                            <TextBlock Text="检查更新" />
+                        </StackPanel>
+                    </Button>
+                </StackPanel>
+            </Grid>
+
+            <!-- 核心指标卡片 -->
+            <Grid ColumnSpacing="12">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="*" />
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Padding="16,14" Style="{StaticResource FluentCardStyle}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="实时下载速度" />
+                        <TextBlock
+                            Foreground="{ThemeResource SpeedDownAccentBrush}"
+                            Style="{StaticResource TitleTextBlockStyle}"
+                            Text="{x:Bind ViewModel.GlobalDownloadSpeedText, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="1" Padding="16,14" Style="{StaticResource FluentCardStyle}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="实时上传速度" />
+                        <TextBlock
+                            Foreground="{ThemeResource SpeedUpAccentBrush}"
+                            Style="{StaticResource TitleTextBlockStyle}"
+                            Text="{x:Bind ViewModel.GlobalUploadSpeedText, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="2" Padding="16,14" Style="{StaticResource FluentCardStyle}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="活动 / 等待任务" />
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="{x:Bind ViewModel.ActiveCount, Mode=OneWay}" />
+                            <TextBlock
+                                VerticalAlignment="Bottom"
+                                Margin="0,0,0,2"
+                                Style="{StaticResource BodySubtleTextBlockStyle}"
+                                Text="/" />
+                            <TextBlock
+                                VerticalAlignment="Bottom"
+                                Margin="0,0,0,2"
+                                Style="{StaticResource BodySubtleTextBlockStyle}"
+                                Text="{x:Bind ViewModel.WaitingCount, Mode=OneWay}" />
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="3" Padding="16,14" Style="{StaticResource FluentCardStyle}">
+                    <StackPanel Spacing="6">
+                        <TextBlock Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="已停止 / 已完成" />
+                        <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="{x:Bind ViewModel.StoppedCount, Mode=OneWay}" />
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <!-- LiveCharts2 实时速度曲线 -->
+            <Border Padding="18,16" Style="{StaticResource FluentCardStyle}">
+                <StackPanel Spacing="10">
+                    <Grid>
+                        <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="近 60 秒传输速率曲线" />
+                        <TextBlock
+                            HorizontalAlignment="Right"
+                            Style="{StaticResource CaptionSubtleTextBlockStyle}"
+                            Text="每秒采样 · 托盘隐藏时自动暂停图表重绘以节省资源" />
+                    </Grid>
+                    <lvc:CartesianChart
+                        Height="260"
+                        LegendPosition="Top"
+                        Series="{x:Bind ViewModel.Series}"
+                        XAxes="{x:Bind ViewModel.XAxes}"
+                        YAxes="{x:Bind ViewModel.YAxes}" />
+                </StackPanel>
+            </Border>
+
+            <!-- Aria2 Next 引擎详细信息与更新 -->
+            <Border Padding="18,16" Style="{StaticResource FluentCardStyle}">
+                <StackPanel Spacing="12">
+                    <TextBlock Style="{StaticResource BodyStrongTextBlockStyle}" Text="Aria2 Next 运行时信息" />
+
+                    <Grid ColumnSpacing="24" RowSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="120" />
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="120" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="引擎名称" />
+                        <TextBlock Grid.Row="0" Grid.Column="1" Style="{StaticResource BodyStrongTextBlockStyle}" Text="{x:Bind ViewModel.ProductName, Mode=OneWay}" />
+
+                        <TextBlock Grid.Row="0" Grid.Column="2" Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="当前版本" />
+                        <TextBlock Grid.Row="0" Grid.Column="3" Style="{StaticResource CodeTextBlockStyle}" Text="{x:Bind ViewModel.EngineVersion, Mode=OneWay}" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="RPC 端口" />
+                        <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource CodeTextBlockStyle}" Text="{x:Bind ViewModel.RpcPortText, Mode=OneWay}" />
+
+                        <TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="状态说明" />
+                        <TextBlock Grid.Row="1" Grid.Column="3" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.StatusMessage, Mode=OneWay, FallbackValue='正常'}" />
+
+                        <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="已启用特性" />
+                        <TextBlock Grid.Row="2" Grid.Column="1" Grid.ColumnSpan="3" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.EnabledFeaturesText, Mode=OneWay}" />
+                    </Grid>
+
+                    <MenuFlyoutSeparator />
+
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <StackPanel Spacing="6">
+                            <TextBlock Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.UpdateStatusMessage, Mode=OneWay}" />
+                            <ProgressBar
+                                Height="4"
+                                Maximum="100"
+                                Minimum="0"
+                                Visibility="{x:Bind ViewModel.IsInstallingUpdate, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}"
+                                Value="{x:Bind ViewModel.UpdateProgress, Mode=OneWay}" />
+                        </StackPanel>
+
+                        <Button
+                            Grid.Column="1"
+                            Command="{x:Bind ViewModel.InstallUpdateCommand}"
+                            Content="下载并更新引擎"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Visibility="{x:Bind ViewModel.HasUpdateAvailable, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    </Grid>
+                </StackPanel>
+            </Border>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

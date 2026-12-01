@@ -1,0 +1,209 @@
+<Page
+    x:Class="FluentAria.App.Views.AppSettingsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FluentAria.App.Controls"
+    xmlns:ic="using:FluentIcons.WinUI"
+    xmlns:tk="using:CommunityToolkit.WinUI.Controls">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto">
+        <StackPanel
+            MaxWidth="{StaticResource SettingsPageMaxWidth}"
+            Padding="28,20,28,36"
+            Spacing="{StaticResource SettingsGroupSpacing}">
+
+            <StackPanel Spacing="4">
+                <TextBlock Style="{StaticResource TitleTextBlockStyle}" Text="应用设置" />
+                <TextBlock Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="管理外观主题、系统托盘与内存回收、防休眠提醒、协议关联以及内置 Aria2 Next 引擎。" />
+            </StackPanel>
+
+            <!-- 1. 外观 -->
+            <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
+                <TextBlock Margin="1,0,0,4" Style="{StaticResource BodyStrongTextBlockStyle}" Text="外观" />
+
+                <tk:SettingsCard Description="选择应用界面配色模式（支持运行时即时切换与 Mica 材质）" Header="应用主题">
+                    <tk:SettingsCard.HeaderIcon>
+                        <ic:SymbolIcon Symbol="Color" />
+                    </tk:SettingsCard.HeaderIcon>
+                    <ComboBox Width="280" SelectedIndex="{x:Bind ViewModel.SelectedThemeIndex, Mode=TwoWay}">
+                        <ComboBoxItem Content="跟随系统" />
+                        <ComboBoxItem Content="浅色" />
+                        <ComboBoxItem Content="深色" />
+                    </ComboBox>
+                </tk:SettingsCard>
+
+                <tk:SettingsCard Description="减弱页面切换与界面过渡动画" Header="减弱动态效果">
+                    <tk:SettingsCard.HeaderIcon>
+                        <ic:SymbolIcon Symbol="WeatherHaze" />
+                    </tk:SettingsCard.HeaderIcon>
+                    <ToggleSwitch IsOn="{x:Bind ViewModel.ReduceMotion, Mode=TwoWay}" />
+                </tk:SettingsCard>
+            </StackPanel>
+
+            <!-- 2. 托盘与内存优化 -->
+            <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
+                <TextBlock Margin="1,0,0,4" Style="{StaticResource BodyStrongTextBlockStyle}" Text="托盘与内存优化" />
+
+                <tk:SettingsCard Description="点击窗口关闭按钮时隐藏到系统托盘而不是退出程序" Header="关闭窗口时最小化到托盘">
+                    <tk:SettingsCard.HeaderIcon>
+                        <ic:SymbolIcon Symbol="DismissCircle" />
+                    </tk:SettingsCard.HeaderIcon>
+                    <ToggleSwitch IsOn="{x:Bind ViewModel.MinimizeToTrayOnClose, Mode=TwoWay}" />
+                </tk:SettingsCard>
+
+                <tk:SettingsExpander Description="登录 Windows 时自动启动 FluentAria" Header="开机自启动">
+                    <tk:SettingsExpander.HeaderIcon>
+                        <ic:SymbolIcon Symbol="Rocket" />
+                    </tk:SettingsExpander.HeaderIcon>
+                    <ToggleSwitch IsOn="{x:Bind ViewModel.LaunchAtStartup, Mode=TwoWay}" />
+                    <tk:SettingsExpander.Items>
+                        <tk:SettingsCard Description="开机启动时自动静默缩进系统托盘，不弹出主窗口" Header="启动时最小化到托盘">
+                            <ToggleSwitch IsOn="{x:Bind ViewModel.StartMinimized, Mode=TwoWay}" />
+                        </tk:SettingsCard>
+                    </tk:SettingsExpander.Items>
+                </tk:SettingsExpander>
+
+                <tk:SettingsCard Description="隐藏到托盘时自动暂停界面轮询并释放工作集内存，保持后台极低资源占用" Header="隐藏到托盘时自动清理内存">
+                    <tk:SettingsCard.HeaderIcon>
+                        <ic:SymbolIcon Symbol="Pulse" />
+                    </tk:SettingsCard.HeaderIcon>
+                    <ToggleSwitch IsOn="{x:Bind ViewModel.TrimMemoryOnTrayHide, Mode=TwoWay}" />
+                </tk:SettingsCard>
+            </StackPanel>
+
+            <!-- 3. 电源与提醒 -->
+            <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
+                <TextBlock Margin="1,0,0,4" Style="{StaticResource BodyStrongTextBlockStyle}" Text="电源与提醒" />
+
+                <tk:SettingsCard Description="存在活动下载任务期间自动阻止系统休眠或睡眠，任务全部结束后自动恢复" Header="下载完成前阻止电脑睡眠（Keep Awake）">
+                    <tk:SettingsCard.HeaderIcon>
+                        <ic:SymbolIcon Symbol="Power" />
+                    </tk:SettingsCard.HeaderIcon>
+                    <ToggleSwitch IsOn="{x:Bind ViewModel.PreventSleepWhileDownloading, Mode=TwoWay}" />
+                </tk:SettingsCard>
+
+                <tk:SettingsCard Description="下载完成或出错时发送 Windows 系统通知" Header="下载完成系统通知">
+                    <tk:SettingsCard.HeaderIcon>
+                        <ic:SymbolIcon Symbol="Info" />
+                    </tk:SettingsCard.HeaderIcon>
+                    <ToggleSwitch IsOn="{x:Bind ViewModel.EnableToastNotifications, Mode=TwoWay}" />
+                </tk:SettingsCard>
+
+                <tk:SettingsExpander Description="任务完成时播放提示音（托盘后台状态下同样生效）" Header="下载完成声音提醒">
+                    <tk:SettingsExpander.HeaderIcon>
+                        <ic:SymbolIcon Symbol="Speaker2" />
+                    </tk:SettingsExpander.HeaderIcon>
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <Button Command="{x:Bind ViewModel.PlayTestSoundCommand}" Content="试听" />
+                        <ToggleSwitch IsOn="{x:Bind ViewModel.EnableCompletionSound, Mode=TwoWay}" />
+                    </StackPanel>
+                    <tk:SettingsExpander.Items>
+                        <tk:SettingsCard Description="选择使用 Windows 默认通知音或本地自定义音频文件" Header="提示音来源">
+                            <ComboBox Width="280" SelectedIndex="{x:Bind ViewModel.SelectedSoundModeIndex, Mode=TwoWay}">
+                                <ComboBoxItem Content="系统默认提示音" />
+                                <ComboBoxItem Content="自定义音频文件" />
+                            </ComboBox>
+                        </tk:SettingsCard>
+                        <tk:SettingsCard
+                            Description="{x:Bind ViewModel.CustomSoundDisplay, Mode=OneWay}"
+                            Header="自定义音频文件"
+                            IsEnabled="{x:Bind ViewModel.IsCustomSoundMode, Mode=OneWay}">
+                            <Button Click="OnPickSoundFileClick" Content="选择音频文件…" />
+                        </tk:SettingsCard>
+                    </tk:SettingsExpander.Items>
+                </tk:SettingsExpander>
+            </StackPanel>
+
+            <!-- 4. 文件与协议关联 -->
+            <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
+                <TextBlock Margin="1,0,0,4" Style="{StaticResource BodyStrongTextBlockStyle}" Text="文件与协议关联" />
+
+                <tk:SettingsExpander Description="{x:Bind ViewModel.AssociationStatusText, Mode=OneWay}" Header="接管下载文件与链接协议（当前用户无需管理员权限）">
+                    <tk:SettingsExpander.HeaderIcon>
+                        <ic:SymbolIcon Symbol="Link" />
+                    </tk:SettingsExpander.HeaderIcon>
+                    <Button
+                        Command="{x:Bind ViewModel.ApplyAssociationsCommand}"
+                        Content="应用关联"
+                        Style="{StaticResource AccentButtonStyle}" />
+                    <tk:SettingsExpander.Items>
+                        <tk:SettingsCard Description="双击 .torrent 种子文件时由 FluentAria 打开并解析文件列表" Header="关联 .torrent 种子文件">
+                            <ToggleSwitch IsOn="{x:Bind ViewModel.AssociateTorrentFiles, Mode=TwoWay}" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Description="在浏览器点击 magnet: 磁力链接时唤起 FluentAria" Header="关联 magnet: 磁力链接">
+                            <ToggleSwitch IsOn="{x:Bind ViewModel.AssociateMagnetLinks, Mode=TwoWay}" />
+                        </tk:SettingsCard>
+                        <tk:SettingsCard Description="在浏览器点击 ed2k: 链接时唤起 FluentAria" Header="关联 ed2k: 电驴链接">
+                            <ToggleSwitch IsOn="{x:Bind ViewModel.AssociateEd2kLinks, Mode=TwoWay}" />
+                        </tk:SettingsCard>
+                    </tk:SettingsExpander.Items>
+                </tk:SettingsExpander>
+            </StackPanel>
+
+            <!-- 5. 内置引擎 -->
+            <StackPanel Spacing="{StaticResource SettingsCardSpacing}">
+                <TextBlock Margin="1,0,0,4" Style="{StaticResource BodyStrongTextBlockStyle}" Text="内置引擎（Aria2 Next）" />
+
+                <tk:SettingsExpander Description="{x:Bind ViewModel.Engine.UpdateStatusMessage, Mode=OneWay}" Header="Aria2 Next 引擎管理与版本更新">
+                    <tk:SettingsExpander.HeaderIcon>
+                        <ic:SymbolIcon Symbol="SettingsCogMultiple" />
+                    </tk:SettingsExpander.HeaderIcon>
+
+                    <StackPanel Orientation="Horizontal" Spacing="8">
+                        <controls:StatusBadge
+                            VerticalAlignment="Center"
+                            Shape="Pill"
+                            Text="{x:Bind ViewModel.Engine.EngineStateLabel, Mode=OneWay}"
+                            Tone="{x:Bind ViewModel.Engine.EngineStateTone, Mode=OneWay}" />
+                        <Button
+                            Command="{x:Bind ViewModel.Engine.CheckUpdateCommand}"
+                            Content="检查更新"
+                            IsEnabled="{x:Bind ViewModel.Engine.IsCheckingUpdate, Mode=OneWay, Converter={StaticResource InvertedBoolConverter}}" />
+                        <Button
+                            Command="{x:Bind ViewModel.Engine.InstallUpdateCommand}"
+                            Content="更新到最新版"
+                            Style="{StaticResource AccentButtonStyle}"
+                            Visibility="{x:Bind ViewModel.Engine.HasUpdateAvailable, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}" />
+                    </StackPanel>
+
+                    <tk:SettingsExpander.Items>
+                        <tk:SettingsCard Description="{x:Bind ViewModel.EngineExecutablePath}" Header="当前版本与端口">
+                            <StackPanel Orientation="Horizontal" Spacing="10">
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource CodeTextBlockStyle}"
+                                    Text="{x:Bind ViewModel.Engine.EngineVersion, Mode=OneWay}" />
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource CaptionSubtleTextBlockStyle}"
+                                    Text="·" />
+                                <TextBlock
+                                    VerticalAlignment="Center"
+                                    Style="{StaticResource CodeTextBlockStyle}"
+                                    Text="{x:Bind ViewModel.Engine.RpcPortText, Mode=OneWay}" />
+                            </StackPanel>
+                        </tk:SettingsCard>
+
+                        <tk:SettingsCard
+                            Header="下载并校验进度（SHA-256）"
+                            Visibility="{x:Bind ViewModel.Engine.IsInstallingUpdate, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <ProgressBar
+                                Width="280"
+                                Maximum="100"
+                                Minimum="0"
+                                Value="{x:Bind ViewModel.Engine.UpdateProgress, Mode=OneWay}" />
+                        </tk:SettingsCard>
+
+                        <tk:SettingsCard Description="应用启动后在后台静默检查 GitHub 最新 aria2-next 发行版" Header="启动时自动检查引擎更新">
+                            <ToggleSwitch IsOn="{x:Bind ViewModel.AutoCheckEngineUpdates, Mode=TwoWay}" />
+                        </tk:SettingsCard>
+
+                        <tk:SettingsCard Description="停止当前进程并按最新配置重新拉起 aria2-next" Header="重启本地引擎">
+                            <Button Command="{x:Bind ViewModel.Engine.RestartEngineCommand}" Content="重启引擎" />
+                        </tk:SettingsCard>
+                    </tk:SettingsExpander.Items>
+                </tk:SettingsExpander>
+            </StackPanel>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

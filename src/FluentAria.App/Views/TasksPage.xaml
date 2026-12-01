@@ -1,0 +1,516 @@
+<Page
+    x:Class="FluentAria.App.Views.TasksPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:controls="using:FluentAria.App.Controls"
+    xmlns:ic="using:FluentIcons.WinUI"
+    xmlns:tk="using:CommunityToolkit.WinUI.Controls"
+    xmlns:vm="using:FluentAria.App.ViewModels">
+
+    <Grid Padding="20,14,20,16" RowSpacing="10">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+        </Grid.RowDefinitions>
+
+        <!-- 顶部工具栏 -->
+        <Grid Grid.Row="0" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="Auto" />
+            </Grid.ColumnDefinitions>
+
+            <StackPanel Orientation="Horizontal" Spacing="8">
+                <Button Command="{x:Bind ViewModel.TriggerNewTaskCommand}" Style="{StaticResource AccentButtonStyle}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ic:SymbolIcon FontSize="15" Symbol="Add" />
+                        <TextBlock Text="新建任务" />
+                    </StackPanel>
+                </Button>
+
+                <Button
+                    Command="{x:Bind ViewModel.StartSelectedCommand}"
+                    IsEnabled="{x:Bind ViewModel.SelectedTask.CanResume, Mode=OneWay, FallbackValue=False}"
+                    ToolTipService.ToolTip="开始选中任务">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ic:SymbolIcon FontSize="15" Symbol="Play" />
+                        <TextBlock Text="开始" />
+                    </StackPanel>
+                </Button>
+
+                <Button
+                    Command="{x:Bind ViewModel.PauseSelectedCommand}"
+                    IsEnabled="{x:Bind ViewModel.SelectedTask.CanPause, Mode=OneWay, FallbackValue=False}"
+                    ToolTipService.ToolTip="暂停选中任务">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ic:SymbolIcon FontSize="15" Symbol="Pause" />
+                        <TextBlock Text="暂停" />
+                    </StackPanel>
+                </Button>
+
+                <AppBarSeparator Height="22" Margin="2,0" />
+
+                <Button Command="{x:Bind ViewModel.ResumeAllCommand}" ToolTipService.ToolTip="全部开始">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ic:SymbolIcon FontSize="15" Symbol="ArrowDownload" />
+                        <TextBlock Text="全部开始" />
+                    </StackPanel>
+                </Button>
+
+                <Button Command="{x:Bind ViewModel.PauseAllCommand}" ToolTipService.ToolTip="全部暂停">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ic:SymbolIcon FontSize="15" Symbol="PauseCircle" />
+                        <TextBlock Text="全部暂停" />
+                    </StackPanel>
+                </Button>
+
+                <Button
+                    Command="{x:Bind ViewModel.PurgeStoppedCommand}"
+                    Visibility="{x:Bind ViewModel.IsStoppedSection, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                    <StackPanel Orientation="Horizontal" Spacing="6">
+                        <ic:SymbolIcon FontSize="15" Symbol="Delete" />
+                        <TextBlock Text="清除已完成" />
+                    </StackPanel>
+                </Button>
+            </StackPanel>
+
+            <AutoSuggestBox
+                Grid.Column="1"
+                Width="230"
+                VerticalAlignment="Center"
+                PlaceholderText="搜索任务名称或 GID..."
+                QueryIcon="Find"
+                Text="{x:Bind ViewModel.SearchQuery, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+        </Grid>
+
+        <!-- 提示栏 -->
+        <InfoBar
+            Grid.Row="1"
+            IsOpen="{x:Bind ViewModel.IsBannerOpen, Mode=TwoWay}"
+            Message="{x:Bind ViewModel.BannerMessage, Mode=OneWay}"
+            Severity="{x:Bind ViewModel.BannerSeverity, Mode=OneWay}" />
+
+        <!-- 任务列表 + 可拖拽底部 AriaNg 详情面板 -->
+        <Grid Grid.Row="2">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="*" MinHeight="180" />
+                <RowDefinition Height="Auto" />
+                <RowDefinition x:Name="DetailRowDefinition" Height="0" />
+            </Grid.RowDefinitions>
+
+            <!-- 任务列表 -->
+            <Border Grid.Row="0" Style="{StaticResource FluentCardStyle}">
+                <Grid>
+                    <ListView
+                        ItemsSource="{x:Bind ViewModel.VisibleTasks}"
+                        Padding="6"
+                        SelectedItem="{x:Bind ViewModel.SelectedTask, Mode=TwoWay}"
+                        SelectionMode="Single">
+                        <ListView.ItemContainerStyle>
+                            <Style BasedOn="{StaticResource DefaultListViewItemStyle}" TargetType="ListViewItem">
+                                <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                <Setter Property="Padding" Value="12,10" />
+                                <Setter Property="Margin" Value="2,2" />
+                            </Style>
+                        </ListView.ItemContainerStyle>
+                        <ListView.ItemTemplate>
+                            <DataTemplate x:DataType="vm:TaskItemViewModel">
+                                <Grid ColumnSpacing="14">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Spacing="6">
+                                        <Grid ColumnSpacing="8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <TextBlock
+                                                VerticalAlignment="Center"
+                                                Style="{StaticResource BodyStrongTextBlockStyle}"
+                                                Text="{x:Bind Title, Mode=OneWay}"
+                                                TextTrimming="CharacterEllipsis"
+                                                TextWrapping="NoWrap" />
+
+                                            <controls:StatusBadge
+                                                Grid.Column="1"
+                                                Shape="Compact"
+                                                Text="{x:Bind TaskTypeLabel, Mode=OneWay}"
+                                                Tone="Purple" />
+
+                                            <controls:StatusBadge
+                                                Grid.Column="2"
+                                                Shape="Pill"
+                                                Text="{x:Bind StatusLabel, Mode=OneWay}"
+                                                Tone="{x:Bind StatusTone, Mode=OneWay}" />
+                                        </Grid>
+
+                                        <ProgressBar
+                                            Height="4"
+                                            IsIndeterminate="{x:Bind IsIndeterminate, Mode=OneWay}"
+                                            Maximum="100"
+                                            Minimum="0"
+                                            Value="{x:Bind ProgressPercent, Mode=OneWay}" />
+
+                                        <Grid ColumnSpacing="16">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <TextBlock
+                                                Style="{StaticResource CaptionSubtleTextBlockStyle}"
+                                                Text="{x:Bind FormattedProgressText, Mode=OneWay}"
+                                                TextTrimming="CharacterEllipsis"
+                                                TextWrapping="NoWrap" />
+
+                                            <TextBlock
+                                                Grid.Column="1"
+                                                Foreground="{ThemeResource SpeedDownAccentBrush}"
+                                                Style="{StaticResource CaptionTextBlockStyle}"
+                                                Text="{x:Bind FormattedSpeed, Mode=OneWay}" />
+
+                                            <TextBlock
+                                                Grid.Column="2"
+                                                Style="{StaticResource CaptionSubtleTextBlockStyle}"
+                                                Text="{x:Bind FormattedEta, Mode=OneWay}" />
+
+                                            <TextBlock
+                                                Grid.Column="3"
+                                                Style="{StaticResource CaptionSubtleTextBlockStyle}"
+                                                Text="{x:Bind ConnectionsSummary, Mode=OneWay}" />
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <!-- 行内快捷操作 -->
+                                    <StackPanel
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal"
+                                        Spacing="2">
+                                        <Button
+                                            Click="OnInlinePauseClick"
+                                            Style="{StaticResource SubtleIconButtonStyle}"
+                                            ToolTipService.ToolTip="暂停任务"
+                                            Visibility="{x:Bind CanPause, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <ic:SymbolIcon FontSize="16" Symbol="Pause" />
+                                        </Button>
+
+                                        <Button
+                                            Click="OnInlineResumeClick"
+                                            Style="{StaticResource SubtleIconButtonStyle}"
+                                            ToolTipService.ToolTip="继续任务"
+                                            Visibility="{x:Bind CanResume, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                            <ic:SymbolIcon FontSize="16" Symbol="Play" />
+                                        </Button>
+
+                                        <Button
+                                            Click="OnInlineOpenFolderClick"
+                                            IsEnabled="{x:Bind CanOpenFolder, Mode=OneWay}"
+                                            Style="{StaticResource SubtleIconButtonStyle}"
+                                            ToolTipService.ToolTip="在资源管理器中显示">
+                                            <ic:SymbolIcon FontSize="16" Symbol="FolderOpen" />
+                                        </Button>
+
+                                        <Button
+                                            Click="OnInlineRemoveClick"
+                                            Style="{StaticResource SubtleIconButtonStyle}"
+                                            ToolTipService.ToolTip="删除任务">
+                                            <ic:SymbolIcon FontSize="16" Symbol="Delete" />
+                                        </Button>
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ListView.ItemTemplate>
+                    </ListView>
+
+                    <!-- 空状态引导 -->
+                    <StackPanel
+                        HorizontalAlignment="Center"
+                        VerticalAlignment="Center"
+                        Spacing="10"
+                        Visibility="{x:Bind ViewModel.IsTaskListEmpty, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                        <ic:SymbolIcon
+                            HorizontalAlignment="Center"
+                            FontSize="42"
+                            Foreground="{ThemeResource TextFillColorTertiaryBrush}"
+                            Symbol="ArrowDownload" />
+                        <TextBlock
+                            HorizontalAlignment="Center"
+                            Style="{StaticResource SubtitleTextBlockStyle}"
+                            Text="{x:Bind ViewModel.EmptyStateTitle, Mode=OneWay}" />
+                        <TextBlock
+                            MaxWidth="420"
+                            HorizontalAlignment="Center"
+                            HorizontalTextAlignment="Center"
+                            Style="{StaticResource BodySubtleTextBlockStyle}"
+                            Text="{x:Bind ViewModel.EmptyStateDescription, Mode=OneWay}" />
+                        <Button
+                            Margin="0,6,0,0"
+                            HorizontalAlignment="Center"
+                            Command="{x:Bind ViewModel.TriggerNewTaskCommand}"
+                            Style="{StaticResource AccentButtonStyle}">
+                            <StackPanel Orientation="Horizontal" Spacing="6">
+                                <ic:SymbolIcon FontSize="15" Symbol="Add" />
+                                <TextBlock Text="新建下载任务" />
+                            </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <!-- 分隔拖拽条 -->
+            <tk:GridSplitter
+                x:Name="DetailSplitter"
+                Grid.Row="1"
+                Height="8"
+                HorizontalAlignment="Stretch"
+                Background="Transparent"
+                ResizeBehavior="PreviousAndNext"
+                ResizeDirection="Rows"
+                Visibility="Collapsed" />
+
+            <!-- 底部 AriaNg 任务详情抽屉 -->
+            <Border
+                x:Name="DetailDrawerBorder"
+                Grid.Row="2"
+                Padding="16,12"
+                Style="{StaticResource FluentCardStyle}"
+                Visibility="Collapsed">
+                <Grid RowSpacing="10">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <!-- 抽屉标题与 Segmented 标签页 -->
+                    <Grid Grid.Row="0" ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Style="{StaticResource BodyStrongTextBlockStyle}"
+                            Text="{x:Bind ViewModel.SelectedTask.Title, Mode=OneWay, FallbackValue='任务详情'}"
+                            TextTrimming="CharacterEllipsis"
+                            TextWrapping="NoWrap" />
+
+                        <tk:Segmented
+                            Grid.Column="1"
+                            SelectedIndex="{x:Bind ViewModel.SelectedDetailTabIndex, Mode=TwoWay}"
+                            SelectionChanged="OnDetailTabSelectionChanged">
+                            <tk:SegmentedItem Content="概览" />
+                            <tk:SegmentedItem Content="文件" />
+                            <tk:SegmentedItem Content="连接" />
+                            <tk:SegmentedItem Content="选项" />
+                        </tk:Segmented>
+
+                        <Button
+                            Grid.Column="2"
+                            Command="{x:Bind ViewModel.CloseDetailPaneCommand}"
+                            Style="{StaticResource SubtleIconButtonStyle}"
+                            ToolTipService.ToolTip="关闭详情面板">
+                            <ic:SymbolIcon FontSize="14" Symbol="Dismiss" />
+                        </Button>
+                    </Grid>
+
+                    <!-- 0. 概览 -->
+                    <ScrollViewer x:Name="OverviewPanel" Grid.Row="1" VerticalScrollBarVisibility="Auto">
+                        <Grid ColumnSpacing="24" RowSpacing="8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="120" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="Auto" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0" Grid.Column="0" Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="任务 GID" />
+                            <TextBlock Grid.Row="0" Grid.Column="1" Style="{StaticResource CodeTextBlockStyle}" Text="{x:Bind ViewModel.SelectedTask.Gid, Mode=OneWay, FallbackValue='—'}" />
+
+                            <TextBlock Grid.Row="0" Grid.Column="2" Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="当前状态" />
+                            <TextBlock Grid.Row="0" Grid.Column="3" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.SelectedTask.StatusLabel, Mode=OneWay, FallbackValue='—'}" />
+
+                            <TextBlock Grid.Row="1" Grid.Column="0" Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="文件大小" />
+                            <TextBlock Grid.Row="1" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.SelectedTask.FormattedProgressText, Mode=OneWay, FallbackValue='—'}" />
+
+                            <TextBlock Grid.Row="1" Grid.Column="2" Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="实时速度" />
+                            <TextBlock Grid.Row="1" Grid.Column="3" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.SelectedTask.FormattedSpeed, Mode=OneWay, FallbackValue='—'}" />
+
+                            <TextBlock Grid.Row="2" Grid.Column="0" Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="分片信息" />
+                            <TextBlock Grid.Row="2" Grid.Column="1" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.SelectedTask.FormattedPieces, Mode=OneWay, FallbackValue='—'}" />
+
+                            <TextBlock Grid.Row="2" Grid.Column="2" Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="InfoHash" />
+                            <TextBlock Grid.Row="2" Grid.Column="3" Style="{StaticResource CodeTextBlockStyle}" Text="{x:Bind ViewModel.SelectedTask.InfoHash, Mode=OneWay, FallbackValue='—'}" />
+
+                            <TextBlock Grid.Row="3" Grid.Column="0" Style="{StaticResource CaptionSubtleTextBlockStyle}" Text="保存目录" />
+                            <TextBlock Grid.Row="3" Grid.Column="1" Grid.ColumnSpan="3" IsTextSelectionEnabled="True" Style="{StaticResource CaptionTextBlockStyle}" Text="{x:Bind ViewModel.SelectedTask.Dir, Mode=OneWay, FallbackValue='—'}" />
+
+                            <TextBlock
+                                Grid.Row="4"
+                                Grid.Column="0"
+                                Style="{StaticResource CaptionSubtleTextBlockStyle}"
+                                Text="错误信息"
+                                Visibility="{x:Bind ViewModel.SelectedTask.HasError, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}" />
+                            <TextBlock
+                                Grid.Row="4"
+                                Grid.Column="1"
+                                Grid.ColumnSpan="3"
+                                Foreground="{ThemeResource SystemFillColorCriticalBrush}"
+                                Style="{StaticResource CaptionTextBlockStyle}"
+                                Text="{x:Bind ViewModel.SelectedTask.ErrorMessage, Mode=OneWay, FallbackValue=''}"
+                                Visibility="{x:Bind ViewModel.SelectedTask.HasError, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}, FallbackValue=Collapsed}" />
+                        </Grid>
+                    </ScrollViewer>
+
+                    <!-- 1. 文件列表 -->
+                    <Grid x:Name="FilesPanel" Grid.Row="1" RowSpacing="8" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="*" />
+                            <RowDefinition Height="Auto" />
+                        </Grid.RowDefinitions>
+
+                        <ListView ItemsSource="{x:Bind ViewModel.DetailFiles}" SelectionMode="None">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="vm:TaskDetailFileViewModel">
+                                    <Grid ColumnSpacing="10" Padding="2,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="90" />
+                                            <ColumnDefinition Width="64" />
+                                        </Grid.ColumnDefinitions>
+                                        <CheckBox MinWidth="0" IsChecked="{x:Bind IsSelected, Mode=TwoWay}" />
+                                        <TextBlock
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Text="{x:Bind RelativePath}"
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="NoWrap" />
+                                        <TextBlock
+                                            Grid.Column="2"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource CaptionSubtleTextBlockStyle}"
+                                            Text="{x:Bind SizeText, Mode=OneWay}" />
+                                        <TextBlock
+                                            Grid.Column="3"
+                                            HorizontalAlignment="Right"
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Text="{x:Bind ProgressText, Mode=OneWay}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+
+                        <StackPanel
+                            Grid.Row="1"
+                            HorizontalAlignment="Right"
+                            Orientation="Horizontal"
+                            Spacing="8"
+                            Visibility="{x:Bind ViewModel.DetailIsBitTorrent, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                            <Button
+                                Command="{x:Bind ViewModel.ApplyFileSelectionCommand}"
+                                Content="应用 BT 文件选择"
+                                Style="{StaticResource AccentButtonStyle}" />
+                        </StackPanel>
+                    </Grid>
+
+                    <!-- 2. 连接 / Peers -->
+                    <Grid x:Name="ConnectionsPanel" Grid.Row="1" Visibility="Collapsed">
+                        <ListView ItemsSource="{x:Bind ViewModel.DetailConnections}" SelectionMode="None">
+                            <ListView.ItemTemplate>
+                                <DataTemplate x:DataType="vm:TaskDetailConnectionViewModel">
+                                    <Grid ColumnSpacing="12" Padding="2,4">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="220" />
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource CodeTextBlockStyle}"
+                                            Text="{x:Bind Endpoint}"
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="NoWrap" />
+                                        <TextBlock
+                                            Grid.Column="1"
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource CaptionSubtleTextBlockStyle}"
+                                            Text="{x:Bind ClientOrSource}"
+                                            TextTrimming="CharacterEllipsis"
+                                            TextWrapping="NoWrap" />
+                                        <controls:StatusBadge
+                                            Grid.Column="2"
+                                            Shape="Compact"
+                                            Text="{x:Bind RoleLabel}"
+                                            Tone="{x:Bind RoleTone}" />
+                                        <TextBlock
+                                            Grid.Column="3"
+                                            VerticalAlignment="Center"
+                                            Style="{StaticResource CaptionTextBlockStyle}"
+                                            Text="{x:Bind SpeedText}" />
+                                    </Grid>
+                                </DataTemplate>
+                            </ListView.ItemTemplate>
+                        </ListView>
+                    </Grid>
+
+                    <!-- 3. 任务选项 -->
+                    <StackPanel x:Name="OptionsPanel" Grid.Row="1" Spacing="10" Visibility="Collapsed">
+                        <Grid ColumnSpacing="14">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="240" />
+                                <ColumnDefinition Width="180" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+
+                            <TextBox
+                                Header="单任务限速（如 5M、512K，0 表示不限）"
+                                Text="{x:Bind ViewModel.DetailMaxDownloadLimit, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
+
+                            <NumberBox
+                                Grid.Column="1"
+                                Header="单任务线程数（split）"
+                                Maximum="64"
+                                Minimum="1"
+                                SpinButtonPlacementMode="Compact"
+                                Value="{x:Bind ViewModel.DetailSplit, Mode=TwoWay}" />
+
+                            <Button
+                                Grid.Column="2"
+                                VerticalAlignment="Bottom"
+                                Command="{x:Bind ViewModel.SaveTaskOptionsCommand}"
+                                Content="应用选项"
+                                Style="{StaticResource AccentButtonStyle}" />
+                        </Grid>
+
+                        <TextBlock
+                            Style="{StaticResource CaptionSubtleTextBlockStyle}"
+                            Text="{x:Bind ViewModel.DetailOptionStatusMessage, Mode=OneWay}"
+                            Visibility="{x:Bind ViewModel.DetailOptionStatusMessage, Mode=OneWay, Converter={StaticResource StringNotEmptyToVisibilityConverter}}" />
+                    </StackPanel>
+                </Grid>
+            </Border>
+        </Grid>
+    </Grid>
+</Page>
