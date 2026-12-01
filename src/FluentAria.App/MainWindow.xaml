@@ -1,0 +1,10 @@
+<winex:WindowEx
+    x:Class="FluentAria.App.MainWindow"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:winex="using:WinUIEx"
+    Title="FluentAria">
+    <Grid x:Name="RootElement">
+        <TextBlock Text="FluentAria Skeleton" HorizontalAlignment="Center" VerticalAlignment="Center" />
+    </Grid>
+</winex:WindowEx>

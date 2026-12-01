@@ -1,0 +1,11 @@
+.vs/
+_build/
+artifacts/
+**/bin/
+**/obj/
+*.user
+*.suo
+*.log
+*.wixpdb
+*.appx
+*.msix

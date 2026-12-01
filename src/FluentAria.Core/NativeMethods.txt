@@ -1,0 +1,8 @@
+SetThreadExecutionState
+CreateJobObjectW
+SetInformationJobObject
+AssignProcessToJobObject
+SHChangeNotify
+EmptyWorkingSet
+GetCurrentProcess
+SetProcessWorkingSetSizeEx

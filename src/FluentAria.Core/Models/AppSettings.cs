@@ -1,0 +1,50 @@
+namespace FluentAria.Core.Models;
+
+public sealed class AppSettings
+{
+    public string DownloadDirectory { get; set; } = GetDefaultDownloadDirectory();
+    public int PreferredRpcPort { get; set; } = 6800;
+    public bool AutoFallbackRpcPort { get; set; } = true;
+    public string RpcSecret { get; set; } = "fluentaria-local";
+
+    public bool MinimizeToTrayOnClose { get; set; } = true;
+    public bool StartMinimized { get; set; } = false;
+    public bool LaunchAtStartup { get; set; } = false;
+    public bool TrimMemoryOnTrayHide { get; set; } = true;
+
+    public bool PreventSleepWhileDownloading { get; set; } = true;
+
+    public bool EnableToastNotifications { get; set; } = true;
+    public bool EnableCompletionSound { get; set; } = true;
+    public CompletionSoundMode CompletionSoundMode { get; set; } = CompletionSoundMode.SystemDefault;
+    public string? CustomSoundPath { get; set; }
+
+    public bool AutoCheckEngineUpdates { get; set; } = true;
+    public bool AssociateTorrentFiles { get; set; } = false;
+    public bool AssociateMagnetLinks { get; set; } = false;
+    public bool AssociateEd2kLinks { get; set; } = false;
+
+    public ThemePreference Theme { get; set; } = ThemePreference.Default;
+    public bool ReduceMotion { get; set; } = false;
+
+    public int DefaultMaxConcurrentDownloads { get; set; } = 5;
+    public int DefaultSplit { get; set; } = 8;
+    public int DefaultMaxConnectionPerServer { get; set; } = 8;
+    public string DefaultMaxDownloadLimit { get; set; } = "0";
+    public string DefaultMaxUploadLimit { get; set; } = "0";
+    public string SeedRatio { get; set; } = "1.0";
+    public int BtPort { get; set; } = 51413;
+    public bool EnableDht { get; set; } = true;
+    public string UserAgent { get; set; } = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    public string ProxyUrl { get; set; } = string.Empty;
+    public string BtTrackers { get; set; } = string.Empty;
+
+    public double WindowWidth { get; set; } = 1220;
+    public double WindowHeight { get; set; } = 780;
+
+    private static string GetDefaultDownloadDirectory()
+    {
+        var userDownloads = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.UserProfile), "Downloads");
+        return Directory.Exists(userDownloads) ? userDownloads : Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments);
+    }
+}
