@@ -169,6 +169,7 @@ public sealed class Aria2EngineManager(IAria2RpcClient rpcClient, IAria2ReleaseU
             ["input-file"] = Path.Combine(ConfigDirectory, "aria2.session"), ["save-session"] = Path.Combine(ConfigDirectory, "aria2.session"),
             ["save-session-interval"] = "30", ["log"] = Path.Combine(ConfigDirectory, "aria2.log"), ["log-level"] = "warn",
             ["listen-port"] = settings.BtPort.ToString(CultureInfo.InvariantCulture), ["dht-listen-port"] = settings.BtPort.ToString(CultureInfo.InvariantCulture),
+            ["dht-file-path"] = Path.Combine(ConfigDirectory, "dht.dat"), ["dht-file-path6"] = Path.Combine(ConfigDirectory, "dht6.dat"),
             ["enable-dht"] = settings.EnableDht ? "true" : "false", ["enable-dht6"] = settings.EnableDht ? "true" : "false"
         };
         foreach (var (key, value) in options)
@@ -309,6 +310,7 @@ public sealed class Aria2EngineManager(IAria2RpcClient rpcClient, IAria2ReleaseU
             var key = trimmed[..separator].Trim();
             var value = trimmed[(separator + 1)..].Trim();
             if (key.Length == 0 || !char.IsAsciiLetter(key[0]) || key.Any(character => !char.IsAsciiLetterOrDigit(character) && character != '-')) continue;
+            if (key is "dht-file-path" or "dht-file-path6") continue;
             if (value.Length == 0 && (key.StartsWith("rpc-", StringComparison.Ordinal) ||
                 key is "enable-rpc" or "dir" or "input-file" or "save-session" or "log" or "conf-path")) continue;
             settings.ExtraAria2Options[key] = value;

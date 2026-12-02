@@ -16,6 +16,7 @@ public sealed partial class AppSettingsViewModel : ObservableObject
     private readonly IPowerManagementService _powerService;
     private readonly IAria2EngineManager _engineManager;
     private bool _loading;
+    private int _requestedCategoryIndex = -1;
 
     [ObservableProperty] private int _selectedThemeIndex;
     [ObservableProperty] private bool _reduceMotion;
@@ -48,9 +49,24 @@ public sealed partial class AppSettingsViewModel : ObservableObject
     [ObservableProperty] private string _associationStatusText = string.Empty;
 
     [ObservableProperty] private bool _autoCheckEngineUpdates = true;
+    [ObservableProperty] private bool _autoInstallEngineUpdates = true;
+    [ObservableProperty] private int _selectedUpdateIntervalIndex = 2;
+    [ObservableProperty] private string _lastEngineUpdateCheckDisplay = "尚未检查";
     [ObservableProperty] private string _engineExecutablePath = string.Empty;
 
     public EngineStatusViewModel Engine { get; }
+
+    public event EventHandler<int>? CategoryNavigationRequested;
+
+    public int RequestedCategoryIndex
+    {
+        get => _requestedCategoryIndex;
+        set
+        {
+            _requestedCategoryIndex = value;
+            if (value >= 0) CategoryNavigationRequested?.Invoke(this, value);
+        }
+    }
 
     public AppSettingsViewModel(
         ISettingsStore settingsStore,
@@ -70,6 +86,11 @@ public sealed partial class AppSettingsViewModel : ObservableObject
         _powerService = powerService;
         _engineManager = engineManager;
         Engine = engineStatusViewModel;
+        Engine.PropertyChanged += (_, e) =>
+        {
+            if (e.PropertyName == nameof(EngineStatusViewModel.LastUpdateCheckText))
+                LastEngineUpdateCheckDisplay = Engine.LastUpdateCheckText;
+        };
 
         EngineExecutablePath = _engineManager.EngineExecutablePath;
         _powerService.KeepAwakeChanged += (_, _) => RefreshKeepAwakeStatusNote();
@@ -135,6 +156,15 @@ public sealed partial class AppSettingsViewModel : ObservableObject
             AssociateEd2kLinks = _associationService.IsEd2kAssociated();
 
             AutoCheckEngineUpdates = s.AutoCheckEngineUpdates;
+            AutoInstallEngineUpdates = s.AutoInstallEngineUpdates;
+            SelectedUpdateIntervalIndex = s.EngineUpdateCheckIntervalHours switch
+            {
+                6 => 0,
+                12 => 1,
+                72 => 3,
+                _ => 2
+            };
+            LastEngineUpdateCheckDisplay = s.LastEngineUpdateCheckUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "尚未检查";
         }
         finally
         {
@@ -152,13 +182,13 @@ public sealed partial class AppSettingsViewModel : ObservableObject
         else if (_powerService.IsKeepingAwake)
         {
             var reason = string.IsNullOrWhiteSpace(_powerService.ActiveReason)
-                ? "检测到活动或排队下载任务"
+                ? "正在阻止系统休眠"
                 : _powerService.ActiveReason;
-            KeepAwakeStatusNote = $"正在防休眠保活：{reason}";
+            KeepAwakeStatusNote = $"已激活：{reason}";
         }
         else
         {
-            KeepAwakeStatusNote = "已开启（待命中）：有活动或排队任务时自动阻止系统睡眠。";
+            KeepAwakeStatusNote = "已开启：有下载或排队任务时将自动阻止电脑休眠。";
         }
     }
 
@@ -324,6 +354,26 @@ public sealed partial class AppSettingsViewModel : ObservableObject
     {
         if (_loading) return;
         _settingsStore.Current.AutoCheckEngineUpdates = value;
+        _ = SaveSettingsSilentlyAsync();
+    }
+
+    partial void OnAutoInstallEngineUpdatesChanged(bool value)
+    {
+        if (_loading) return;
+        _settingsStore.Current.AutoInstallEngineUpdates = value;
+        _ = SaveSettingsSilentlyAsync();
+    }
+
+    partial void OnSelectedUpdateIntervalIndexChanged(int value)
+    {
+        if (_loading || value is < 0 or > 3) return;
+        _settingsStore.Current.EngineUpdateCheckIntervalHours = value switch
+        {
+            0 => 6,
+            1 => 12,
+            3 => 72,
+            _ => 24
+        };
         _ = SaveSettingsSilentlyAsync();
     }
 

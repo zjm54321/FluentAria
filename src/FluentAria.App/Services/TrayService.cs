@@ -1,6 +1,5 @@
 using CommunityToolkit.Mvvm.Input;
 using FluentAria.App.Contracts;
-using FluentAria.Core.Contracts;
 using FluentAria.Core.Models;
 using H.NotifyIcon;
 using Microsoft.UI.Dispatching;
@@ -10,11 +9,10 @@ using FluentSymbolIcon = FluentIcons.WinUI.SymbolIcon;
 
 namespace FluentAria.App.Services;
 
-public sealed class TrayService(ISettingsStore settingsStore) : ITrayService
+public sealed class TrayService : ITrayService
 {
     private TaskbarIcon? _icon;
     private System.Drawing.Icon? _nativeIcon;
-    private ToggleMenuFlyoutItem? _keepAwakeItem;
     private DispatcherQueue? _dispatcher;
     private bool _disposed;
 
@@ -35,14 +33,6 @@ public sealed class TrayService(ISettingsStore settingsStore) : ITrayService
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(CreateItem("全部开始", FluentSymbol.Play, windowController.ResumeAllDownloads));
         menu.Items.Add(CreateItem("全部暂停", FluentSymbol.Pause, windowController.PauseAllDownloads));
-        _keepAwakeItem = new ToggleMenuFlyoutItem
-        {
-            Text = "防睡眠保活",
-            Icon = new FluentSymbolIcon { Symbol = FluentSymbol.Power },
-            IsChecked = settingsStore.Current.PreventSleepWhileDownloading,
-            Command = new RelayCommand(windowController.TogglePreventSleep)
-        };
-        menu.Items.Add(_keepAwakeItem);
         menu.Items.Add(new MenuFlyoutSeparator());
         menu.Items.Add(CreateItem("退出 FluentAria", FluentSymbol.ArrowExit, windowController.RequestExit));
 
@@ -60,8 +50,6 @@ public sealed class TrayService(ISettingsStore settingsStore) : ITrayService
                 LeftClickCommand = new RelayCommand(windowController.ShowAndActivate)
             };
             _icon.ForceCreate(enablesEfficiencyMode: false);
-            settingsStore.SettingsChanged += OnSettingsChanged;
-            SyncKeepAwakeSetting();
         }
         catch
         {
@@ -81,21 +69,12 @@ public sealed class TrayService(ISettingsStore settingsStore) : ITrayService
         Command = new RelayCommand(action)
     };
 
-    private void SyncKeepAwakeSetting()
-    {
-        if (_keepAwakeItem is not null)
-            _keepAwakeItem.IsChecked = settingsStore.Current.PreventSleepWhileDownloading;
-    }
-
-    private void OnSettingsChanged(object? sender, AppSettings settings) => Dispatch(SyncKeepAwakeSetting);
-
     public void UpdateStatus(Aria2GlobalStat stat, bool isKeepingAwake) => Dispatch(() =>
     {
         if (_disposed || _icon is null) return;
         var text = $"FluentAria · ↓ {FormatSpeed(stat.DownloadSpeed)} · {stat.NumActive}/{stat.NumWaiting}"
-            + (isKeepingAwake ? " · 防睡眠" : string.Empty);
+            + (isKeepingAwake ? " · 阻止休眠" : string.Empty);
         _icon.ToolTipText = text.Length >= 63 ? text[..62] : text;
-        SyncKeepAwakeSetting();
     });
 
     private static string FormatSpeed(long speed)
@@ -123,11 +102,9 @@ public sealed class TrayService(ISettingsStore settingsStore) : ITrayService
             return;
         }
         _disposed = true;
-        settingsStore.SettingsChanged -= OnSettingsChanged;
         _icon?.Dispose();
         _icon = null;
         _nativeIcon?.Dispose();
         _nativeIcon = null;
-        _keepAwakeItem = null;
     }
 }

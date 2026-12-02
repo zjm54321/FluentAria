@@ -2,18 +2,19 @@
     x:Class="FluentAria.App.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:dev="using:DevWinUI"
     xmlns:ic="using:FluentIcons.WinUI"
     xmlns:winex="using:WinUIEx"
     Title="FluentAria">
 
     <Grid x:Name="RootElement">
         <Grid.RowDefinitions>
-            <RowDefinition Height="44" />
+            <RowDefinition Height="48" />
             <RowDefinition Height="*" />
             <RowDefinition Height="32" />
         </Grid.RowDefinitions>
 
-        <!-- 单行极简 Windows 11 标题栏（无任何右侧徽标或限速堆砌） -->
+        <!-- Microsoft Store / BiliFluent 极简标题栏 -->
         <Grid Grid.Row="0" Background="Transparent">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="Auto" />
@@ -23,42 +24,21 @@
 
             <StackPanel
                 Grid.Column="0"
-                Padding="6,0,8,0"
                 VerticalAlignment="Center"
-                Orientation="Horizontal"
-                Spacing="2">
-                <Button
-                    x:Name="TitleBackButton"
-                    Width="36"
-                    Height="32"
-                    Click="OnTitleBackClick"
-                    Style="{StaticResource SubtleIconButtonStyle}"
-                    ToolTipService.ToolTip="返回"
-                    Visibility="Collapsed">
-                    <FontIcon FontSize="12" Glyph="&#xE72B;" />
-                </Button>
-
-                <Button
-                    x:Name="PaneToggleButton"
-                    Width="36"
-                    Height="32"
-                    Click="OnPaneToggleClick"
-                    Style="{StaticResource SubtleIconButtonStyle}"
-                    ToolTipService.ToolTip="切换导航栏">
-                    <FontIcon FontSize="14" Glyph="&#xE700;" />
-                </Button>
-
+                Orientation="Horizontal">
                 <Image
-                    Width="18"
-                    Height="18"
-                    Margin="6,0,8,0"
+                    Width="20"
+                    Height="20"
+                    Margin="16,0,10,0"
                     VerticalAlignment="Center"
+                    IsHitTestVisible="False"
                     Source="ms-appx:///Assets/AppIcon/app-48.png" />
 
                 <TextBlock
                     VerticalAlignment="Center"
                     FontSize="12"
                     Foreground="{ThemeResource TextFillColorPrimaryBrush}"
+                    IsHitTestVisible="False"
                     Text="FluentAria" />
             </StackPanel>
 
@@ -71,134 +51,99 @@
                 Background="Transparent" />
         </Grid>
 
-        <!-- WinUI 3 原生 NavigationView（直接承载 Frame，保留原生 Mica 侧栏与 LayerFill 内容卡片） -->
+        <!-- DevWinUI Microsoft Store 风格 72-DIP 左侧导航栏 -->
         <NavigationView
             x:Name="MainNavView"
             Grid.Row="1"
-            CompactModeThresholdWidth="640"
-            CompactPaneLength="48"
-            ExpandedModeThresholdWidth="1000"
-            IsBackButtonVisible="Collapsed"
-            IsPaneToggleButtonVisible="False"
-            IsSettingsVisible="False"
-            IsTitleBarAutoPaddingEnabled="False"
-            OpenPaneLength="220"
-            PaneDisplayMode="Auto"
-            SelectionChanged="OnNavSelectionChanged">
+            SelectionChanged="OnNavSelectionChanged"
+            SelectionFollowsFocus="Disabled"
+            Style="{StaticResource NavigationViewStoreStyle}">
 
             <NavigationView.MenuItems>
-                <NavigationViewItemHeader Content="下载任务" />
-
-                <NavigationViewItem Content="正在下载" Tag="Downloading">
+                <NavigationViewItem
+                    dev:StoreNavigationViewItemAttach.ShowNotificationDot="{x:Bind ViewModel.HasActiveTasks, Mode=OneWay}"
+                    Content="下载中"
+                    Tag="Downloading"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.DownloadingTooltip, Mode=OneWay}">
                     <NavigationViewItem.Icon>
-                        <ic:SymbolIcon Symbol="ArrowDownload" />
-                    </NavigationViewItem.Icon>
-                    <NavigationViewItem.InfoBadge>
-                        <InfoBadge
-                            Value="{x:Bind ViewModel.ActiveBadgeCount, Mode=OneWay}"
-                            Visibility="{x:Bind CountToVisibility(ViewModel.ActiveBadgeCount), Mode=OneWay}" />
-                    </NavigationViewItem.InfoBadge>
-                </NavigationViewItem>
-
-                <NavigationViewItem Content="正在等待" Tag="Waiting">
-                    <NavigationViewItem.Icon>
-                        <ic:SymbolIcon Symbol="PauseCircle" />
-                    </NavigationViewItem.Icon>
-                    <NavigationViewItem.InfoBadge>
-                        <InfoBadge
-                            Value="{x:Bind ViewModel.WaitingBadgeCount, Mode=OneWay}"
-                            Visibility="{x:Bind CountToVisibility(ViewModel.WaitingBadgeCount), Mode=OneWay}" />
-                    </NavigationViewItem.InfoBadge>
-                </NavigationViewItem>
-
-                <NavigationViewItem Content="已完成 / 已停止" Tag="Stopped">
-                    <NavigationViewItem.Icon>
-                        <ic:SymbolIcon Symbol="CheckmarkCircle" />
-                    </NavigationViewItem.Icon>
-                    <NavigationViewItem.InfoBadge>
-                        <InfoBadge
-                            Value="{x:Bind ViewModel.StoppedBadgeCount, Mode=OneWay}"
-                            Visibility="{x:Bind CountToVisibility(ViewModel.StoppedBadgeCount), Mode=OneWay}" />
-                    </NavigationViewItem.InfoBadge>
-                </NavigationViewItem>
-
-                <NavigationViewItem Content="新建下载" Tag="NewTask">
-                    <NavigationViewItem.Icon>
-                        <ic:SymbolIcon Symbol="AddCircle" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItemSeparator />
-                <NavigationViewItemHeader Content="Aria2 与设置" />
-
-                <NavigationViewItem Content="Aria2 状态" Tag="EngineStatus">
-                    <NavigationViewItem.Icon>
-                        <ic:SymbolIcon Symbol="Pulse" />
+                        <ic:SymbolIcon
+                            IconVariant="{x:Bind BoolToIconVariant(ViewModel.IsDownloadingSelected), Mode=OneWay}"
+                            Symbol="ArrowDownload" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
                 <NavigationViewItem
-                    Content="Aria2 设置"
-                    IsExpanded="True"
-                    SelectsOnInvoked="False"
-                    Tag="Aria2SettingsHeader">
+                    dev:StoreNavigationViewItemAttach.ShowNotificationDot="{x:Bind ViewModel.HasWaitingTasks, Mode=OneWay}"
+                    Content="等待中"
+                    Tag="Waiting"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.WaitingTooltip, Mode=OneWay}">
                     <NavigationViewItem.Icon>
-                        <ic:SymbolIcon Symbol="Options" />
+                        <ic:SymbolIcon
+                            IconVariant="{x:Bind BoolToIconVariant(ViewModel.IsWaitingSelected), Mode=OneWay}"
+                            Symbol="PauseCircle" />
                     </NavigationViewItem.Icon>
-                    <NavigationViewItem.MenuItems>
-                        <NavigationViewItem Content="基本设置" Tag="Aria2Basic">
-                            <NavigationViewItem.Icon>
-                                <ic:SymbolIcon Symbol="AppsList" />
-                            </NavigationViewItem.Icon>
-                        </NavigationViewItem>
-                        <NavigationViewItem Content="HTTP / FTP / SFTP" Tag="Aria2HttpFtpSftp">
-                            <NavigationViewItem.Icon>
-                                <ic:SymbolIcon Symbol="Globe" />
-                            </NavigationViewItem.Icon>
-                        </NavigationViewItem>
-                        <NavigationViewItem Content="HTTP" Tag="Aria2Http">
-                            <NavigationViewItem.Icon>
-                                <ic:SymbolIcon Symbol="Link" />
-                            </NavigationViewItem.Icon>
-                        </NavigationViewItem>
-                        <NavigationViewItem Content="FTP / SFTP" Tag="Aria2FtpSftp">
-                            <NavigationViewItem.Icon>
-                                <ic:SymbolIcon Symbol="Server" />
-                            </NavigationViewItem.Icon>
-                        </NavigationViewItem>
-                        <NavigationViewItem Content="BitTorrent" Tag="Aria2BitTorrent">
-                            <NavigationViewItem.Icon>
-                                <ic:SymbolIcon Symbol="Share" />
-                            </NavigationViewItem.Icon>
-                        </NavigationViewItem>
-                        <NavigationViewItem Content="Metalink" Tag="Aria2Metalink">
-                            <NavigationViewItem.Icon>
-                                <ic:SymbolIcon Symbol="DocumentMultiple" />
-                            </NavigationViewItem.Icon>
-                        </NavigationViewItem>
-                        <NavigationViewItem Content="RPC" Tag="Aria2Rpc">
-                            <NavigationViewItem.Icon>
-                                <ic:SymbolIcon Symbol="PlugConnected" />
-                            </NavigationViewItem.Icon>
-                        </NavigationViewItem>
-                        <NavigationViewItem Content="高级设置" Tag="Aria2Advanced">
-                            <NavigationViewItem.Icon>
-                                <ic:SymbolIcon Symbol="Wrench" />
-                            </NavigationViewItem.Icon>
-                        </NavigationViewItem>
-                    </NavigationViewItem.MenuItems>
+                </NavigationViewItem>
+
+                <NavigationViewItem
+                    dev:StoreNavigationViewItemAttach.ShowNotificationDot="{x:Bind ViewModel.HasStoppedTasks, Mode=OneWay}"
+                    Content="已完成"
+                    Tag="Stopped"
+                    ToolTipService.ToolTip="{x:Bind ViewModel.StoppedTooltip, Mode=OneWay}">
+                    <NavigationViewItem.Icon>
+                        <ic:SymbolIcon
+                            IconVariant="{x:Bind BoolToIconVariant(ViewModel.IsStoppedSelected), Mode=OneWay}"
+                            Symbol="CheckmarkCircle" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
+                <NavigationViewItem
+                    Content="新建"
+                    Tag="NewTask"
+                    ToolTipService.ToolTip="新建下载任务">
+                    <NavigationViewItem.Icon>
+                        <ic:SymbolIcon
+                            IconVariant="{x:Bind BoolToIconVariant(ViewModel.IsNewTaskSelected), Mode=OneWay}"
+                            Symbol="AddCircle" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
+                <NavigationViewItem
+                    Content="状态"
+                    Tag="EngineStatus"
+                    ToolTipService.ToolTip="Aria2 状态与实时图表">
+                    <NavigationViewItem.Icon>
+                        <ic:SymbolIcon
+                            IconVariant="{x:Bind BoolToIconVariant(ViewModel.IsEngineStatusSelected), Mode=OneWay}"
+                            Symbol="Pulse" />
+                    </NavigationViewItem.Icon>
+                </NavigationViewItem>
+
+                <NavigationViewItem
+                    Content="Aria2"
+                    Tag="Aria2Basic"
+                    ToolTipService.ToolTip="Aria2 引擎参数设置">
+                    <NavigationViewItem.Icon>
+                        <ic:SymbolIcon
+                            IconVariant="{x:Bind BoolToIconVariant(ViewModel.IsAria2SettingsSelected), Mode=OneWay}"
+                            Symbol="Options" />
+                    </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.MenuItems>
 
             <NavigationView.FooterMenuItems>
-                <NavigationViewItem Content="应用设置" Tag="AppSettings">
+                <NavigationViewItem
+                    Content="设置"
+                    Tag="AppSettings"
+                    ToolTipService.ToolTip="应用设置">
                     <NavigationViewItem.Icon>
-                        <ic:SymbolIcon Symbol="Settings" />
+                        <ic:SymbolIcon
+                            IconVariant="{x:Bind BoolToIconVariant(ViewModel.IsAppSettingsSelected), Mode=OneWay}"
+                            Symbol="Settings" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
             </NavigationView.FooterMenuItems>
 
-            <Frame x:Name="ContentFrame" Navigated="OnContentFrameNavigated" />
+            <Frame x:Name="ContentFrame" />
         </NavigationView>
 
         <!-- 底部状态栏 -->
@@ -216,8 +161,8 @@
                     Spacing="8">
 
                     <Button
-                        Padding="8,2"
                         MinHeight="24"
+                        Padding="8,2"
                         Click="OnEngineStatusPillClick"
                         Style="{StaticResource SubtleIconButtonStyle}"
                         ToolTipService.ToolTip="查看 Aria2 状态与实时图表">
@@ -236,8 +181,25 @@
                         Text="|" />
 
                     <Button
-                        Padding="8,2"
                         MinHeight="24"
+                        Padding="8,2"
+                        Click="OnTasksSummaryClick"
+                        Style="{StaticResource SubtleIconButtonStyle}"
+                        ToolTipService.ToolTip="查看下载任务列表">
+                        <TextBlock
+                            VerticalAlignment="Center"
+                            Style="{StaticResource CaptionTextBlockStyle}"
+                            Text="{x:Bind ViewModel.TasksSummaryText, Mode=OneWay}" />
+                    </Button>
+
+                    <TextBlock
+                        VerticalAlignment="Center"
+                        Style="{StaticResource CaptionSubtleTextBlockStyle}"
+                        Text="|" />
+
+                    <Button
+                        MinHeight="24"
+                        Padding="8,2"
                         Click="OnKeepAwakeStatusClick"
                         Style="{StaticResource SubtleIconButtonStyle}"
                         ToolTipService.ToolTip="{x:Bind ViewModel.KeepAwakeTooltip, Mode=OneWay}">
@@ -273,8 +235,8 @@
                         Text="{x:Bind ViewModel.GlobalUploadSpeedText, Mode=OneWay}" />
 
                     <Button
-                        Padding="8,2"
                         MinHeight="24"
+                        Padding="8,2"
                         Style="{StaticResource SubtleIconButtonStyle}"
                         ToolTipService.ToolTip="快速设置全局限速">
                         <StackPanel Orientation="Horizontal" Spacing="4">

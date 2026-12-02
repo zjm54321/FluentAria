@@ -20,6 +20,9 @@ public sealed class AppSettings
     public string? CustomSoundPath { get; set; }
 
     public bool AutoCheckEngineUpdates { get; set; } = true;
+    public bool AutoInstallEngineUpdates { get; set; } = true;
+    public int EngineUpdateCheckIntervalHours { get; set; } = 24;
+    public DateTimeOffset? LastEngineUpdateCheckUtc { get; set; }
     public bool AssociateTorrentFiles { get; set; } = false;
     public bool AssociateMagnetLinks { get; set; } = false;
     public bool AssociateEd2kLinks { get; set; } = false;

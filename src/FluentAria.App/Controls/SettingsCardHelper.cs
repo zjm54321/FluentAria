@@ -8,14 +8,14 @@ namespace FluentAria.App.Controls;
 /// <summary>
 /// Windows 11 设置页卡片构建器（适配自 FluentCode SettingsCards）：
 /// 左侧 20 DIP 图标 · 标题 / 说明 · 右对齐控件（窄宽度时自动换到标题下方且不裁切）。
-/// 组标题 BodyStrong；行间距 4，组间距 28，右列控件最大宽度 280 DIP，左侧内容列最大 1000 DIP（左对齐）。
+/// 组标题 BodyStrong；行间距 4，组间距 28，右列控件最大宽度 280 DIP，内容列最大 960 DIP（水平居中）。
 /// </summary>
 internal static class SettingsCardHelper
 {
     internal const double RowSpacing = 4;
     internal const double GroupSpacing = 28;
     internal const double ControlWidth = 280;
-    internal const double MaxContentWidth = 1000;
+    internal const double MaxContentWidth = 960;
 
     internal static T Styled<T>(T element, string styleKey) where T : FrameworkElement
     {
@@ -31,14 +31,13 @@ internal static class SettingsCardHelper
     }
 
     /// <summary>
-    /// Win11 设置页内容列：随窗口变宽直到 <paramref name="maxWidth"/>，之后靠左（不居中）。
-    /// 不直接在 Stretch 元素上设 MaxWidth，避免在 ScrollViewer 中居中裁切。
+    /// 设置页居中内容列：在窄屏时随窗口自适应拉伸，在宽屏时限制最大宽度并水平居中。
     /// </summary>
-    internal static Grid LeftAlignedColumn(FrameworkElement content, double maxWidth = MaxContentWidth)
+    internal static Grid CenteredColumn(FrameworkElement content, double maxWidth = MaxContentWidth)
     {
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star), MaxWidth = maxWidth });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(0, GridUnitType.Auto) });
+        content.MaxWidth = maxWidth;
+        content.HorizontalAlignment = HorizontalAlignment.Stretch;
+        var grid = new Grid { HorizontalAlignment = HorizontalAlignment.Stretch };
         grid.Children.Add(content);
         return grid;
     }

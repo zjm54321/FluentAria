@@ -36,6 +36,7 @@ public sealed partial class AppSettingsPage : Page
     private TextBlock _installedVersionText = null!;
     private TextBlock _rpcPortText = null!;
     private TextBlock _latestVersionText = null!;
+    private TextBlock _lastUpdateCheckNote = null!;
     private Button _checkUpdateBtn = null!;
     private SettingsCard _installUpdateCard = null!;
     private Button _installUpdateBtn = null!;
@@ -60,6 +61,12 @@ public sealed partial class AppSettingsPage : Page
     {
         ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         ViewModel.Engine.PropertyChanged += OnEnginePropertyChanged;
+        ViewModel.CategoryNavigationRequested += OnCategoryNavigationRequested;
+        if (ViewModel.RequestedCategoryIndex >= 0)
+        {
+            SelectCategory(ViewModel.RequestedCategoryIndex);
+            ViewModel.RequestedCategoryIndex = -1;
+        }
         SyncDynamicTexts();
     }
 
@@ -67,6 +74,13 @@ public sealed partial class AppSettingsPage : Page
     {
         ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
         ViewModel.Engine.PropertyChanged -= OnEnginePropertyChanged;
+        ViewModel.CategoryNavigationRequested -= OnCategoryNavigationRequested;
+    }
+
+    private void OnCategoryNavigationRequested(object? sender, int index)
+    {
+        SelectCategory(index);
+        ViewModel.RequestedCategoryIndex = -1;
     }
 
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
@@ -92,6 +106,8 @@ public sealed partial class AppSettingsPage : Page
 
         if (_assocNote is not null)
             SettingsCardHelper.SetNote(_assocNote, ViewModel.AssociationStatusText);
+        if (_lastUpdateCheckNote is not null)
+            SettingsCardHelper.SetNote(_lastUpdateCheckNote, $"上次检查：{ViewModel.LastEngineUpdateCheckDisplay}");
 
         var eng = ViewModel.Engine;
         if (_engineStateBadge is not null)
@@ -132,7 +148,7 @@ public sealed partial class AppSettingsPage : Page
         _categories.Add(new CategoryEntry("\uE790", "外观与显示", BuildAppearanceSection()));
         _categories.Add(new CategoryEntry("\uE8FD", "任务与界面", BuildTasksUiSection()));
         _categories.Add(new CategoryEntry("\uE713", "后台与托盘", BuildBackgroundTraySection()));
-        _categories.Add(new CategoryEntry("\uE7F4", "防睡眠与提醒", BuildPowerAlertsSection()));
+        _categories.Add(new CategoryEntry("\uE7F4", "电源与通知提醒", BuildPowerAlertsSection()));
         _categories.Add(new CategoryEntry("\uE71B", "文件与协议关联", BuildAssociationsSection()));
         _categories.Add(new CategoryEntry("\uE950", "内置引擎管理", BuildEngineSection()));
 
@@ -140,12 +156,12 @@ public sealed partial class AppSettingsPage : Page
         {
             PaneDisplayMode = NavigationViewPaneDisplayMode.Left,
             IsPaneOpen = true,
-            OpenPaneLength = 230,
+            OpenPaneLength = 220,
             IsSettingsVisible = false,
             IsBackButtonVisible = NavigationViewBackButtonVisible.Collapsed,
             IsPaneToggleButtonVisible = false,
             IsTitleBarAutoPaddingEnabled = false,
-            SelectionFollowsFocus = NavigationViewSelectionFollowsFocus.Enabled,
+            SelectionFollowsFocus = NavigationViewSelectionFollowsFocus.Disabled,
             HorizontalAlignment = HorizontalAlignment.Stretch,
             VerticalAlignment = VerticalAlignment.Stretch
         };
@@ -203,8 +219,8 @@ public sealed partial class AppSettingsPage : Page
         {
             VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
-            Padding = new Thickness(8, 0, 28, 0),
-            Content = SettingsCardHelper.LeftAlignedColumn(right, 1000)
+            Padding = new Thickness(24, 0, 24, 0),
+            Content = SettingsCardHelper.CenteredColumn(right, 960)
         };
         _navigation.Content = _categoryScroll;
 
@@ -413,7 +429,7 @@ public sealed partial class AppSettingsPage : Page
 
         var keepAwakeCard = SettingsCardHelper.Card(
             "\uE7E8",
-            "下载或排队期间阻止电脑睡眠（Keep Awake）",
+            "下载期间阻止电脑休眠",
             out _keepAwakeNote,
             keepAwakeToggle);
         SettingsCardHelper.SetNote(_keepAwakeNote, ViewModel.KeepAwakeStatusNote);
@@ -472,6 +488,26 @@ public sealed partial class AppSettingsPage : Page
         {
             if (!_suppressUiEvents) ViewModel.AutoCheckEngineUpdates = autoCheckToggle.IsOn;
         };
+
+        var autoInstallToggle = new ToggleSwitch { IsOn = ViewModel.AutoInstallEngineUpdates };
+        autoInstallToggle.Toggled += (_, _) =>
+        {
+            if (!_suppressUiEvents) ViewModel.AutoInstallEngineUpdates = autoInstallToggle.IsOn;
+        };
+
+        var updateIntervalCombo = SettingsCardHelper.Sized(new ComboBox());
+        updateIntervalCombo.Items.Add("每 6 小时");
+        updateIntervalCombo.Items.Add("每 12 小时");
+        updateIntervalCombo.Items.Add("每 24 小时（推荐）");
+        updateIntervalCombo.Items.Add("每 3 天");
+        updateIntervalCombo.SelectedIndex = ViewModel.SelectedUpdateIntervalIndex;
+        updateIntervalCombo.SelectionChanged += (_, _) =>
+        {
+            if (!_suppressUiEvents && updateIntervalCombo.SelectedIndex >= 0)
+                ViewModel.SelectedUpdateIntervalIndex = updateIntervalCombo.SelectedIndex;
+        };
+        var updateIntervalCard = SettingsCardHelper.Card(
+            "\uE787", "后台检查更新频率", out _lastUpdateCheckNote, updateIntervalCombo);
 
         _engineStateBadge = new StatusBadge
         {
@@ -548,7 +584,9 @@ public sealed partial class AppSettingsPage : Page
         engineExpander.IsExpanded = true;
 
         var group = SettingsCardHelper.Group(null,
-            SettingsCardHelper.Card("\uE895", "启动时自动检查引擎更新", "应用冷启动后在后台静默检查 GitHub 最新发行版", autoCheckToggle),
+            SettingsCardHelper.Card("\uE895", "自动检查引擎更新", "启动时及运行期间按设定频率在后台检查 GitHub 最新发行版", autoCheckToggle),
+            SettingsCardHelper.Card("\uE896", "自动下载并安装引擎更新", "发现新版后自动更新；正在下载时等待下载完成，暂停或排队任务不影响更新", autoInstallToggle),
+            updateIntervalCard,
             engineExpander);
 
         SyncDynamicTexts();

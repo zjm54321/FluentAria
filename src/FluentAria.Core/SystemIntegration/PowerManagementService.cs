@@ -38,7 +38,7 @@ public sealed class PowerManagementService : IPowerManagementService
         lock (_stateGate)
         {
             ObjectDisposedException.ThrowIf(_disposed, this);
-            var reason = keepAwake ? $"正在防睡眠保活（{activeCount} 个下载中 · {waitingCount} 个排队）" : null;
+            var reason = keepAwake ? $"正在阻止系统休眠（{activeCount} 个下载中 · {waitingCount} 个排队）" : null;
             if (IsKeepingAwake == keepAwake)
             {
                 ActiveReason = reason;

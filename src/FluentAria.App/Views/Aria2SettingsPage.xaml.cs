@@ -2,8 +2,10 @@ using System.Globalization;
 using FluentAria.App.Controls;
 using FluentAria.App.ViewModels;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.UI;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Navigation;
 using Windows.Storage.Pickers;
 using WinRT.Interop;
@@ -14,6 +16,7 @@ public sealed partial class Aria2SettingsPage : Page
 {
     private Aria2SettingsSection _section = Aria2SettingsSection.Basic;
     private bool _suppressUiEvents;
+    private bool _suppressNavSelection;
 
     public Aria2SettingsViewModel ViewModel { get; }
 
@@ -21,6 +24,14 @@ public sealed partial class Aria2SettingsPage : Page
     {
         ViewModel = App.Services.GetRequiredService<Aria2SettingsViewModel>();
         InitializeComponent();
+
+        // 透明叠加：复用宿主 NavigationView 的原生 LayerFillColorDefaultBrush 与分隔（保留 HighContrast 默认值）
+        var transparent = new SolidColorBrush(Colors.Transparent);
+        SettingsCardHelper.Override(CategoryNav, "NavigationViewContentBackground", transparent, includeHighContrast: false);
+        SettingsCardHelper.Override(CategoryNav, "NavigationViewContentGridBorderThickness", new Thickness(0), includeHighContrast: false);
+        SettingsCardHelper.Override(CategoryNav, "NavigationViewContentGridCornerRadius", new CornerRadius(0), includeHighContrast: false);
+        SettingsCardHelper.Override(CategoryNav, "NavigationViewBorderThickness", new Thickness(0), includeHighContrast: false);
+        SettingsCardHelper.Override(CategoryNav, "NavigationViewDefaultPaneBackground", transparent, includeHighContrast: false);
 
         Loaded += OnLoaded;
         Unloaded += OnUnloaded;
@@ -52,11 +63,43 @@ public sealed partial class Aria2SettingsPage : Page
         DispatcherQueue.TryEnqueue(() => BuildSectionUi(_section));
     }
 
+    private void OnCategorySelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
+    {
+        if (_suppressNavSelection) return;
+        if (args.SelectedItem is NavigationViewItem { Tag: string tag }
+            && Enum.TryParse<Aria2SettingsSection>(tag, out var section))
+        {
+            LoadSection(section);
+        }
+    }
+
     public void LoadSection(Aria2SettingsSection section)
     {
         _section = section;
         ViewModel.CurrentSection = section;
+        SyncCategorySelection(section);
         BuildSectionUi(section);
+        CategoryScroll?.ChangeView(null, 0, null, disableAnimation: true);
+    }
+
+    private void SyncCategorySelection(Aria2SettingsSection section)
+    {
+        if (CategoryNav is null) return;
+        var tag = section.ToString();
+        var match = CategoryNav.MenuItems
+            .OfType<NavigationViewItem>()
+            .FirstOrDefault(i => i.Tag is string s && string.Equals(s, tag, StringComparison.Ordinal));
+        if (match is null || ReferenceEquals(CategoryNav.SelectedItem, match)) return;
+
+        _suppressNavSelection = true;
+        try
+        {
+            CategoryNav.SelectedItem = match;
+        }
+        finally
+        {
+            _suppressNavSelection = false;
+        }
     }
 
     private void BuildSectionUi(Aria2SettingsSection section)

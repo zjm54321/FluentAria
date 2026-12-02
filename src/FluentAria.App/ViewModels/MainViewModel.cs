@@ -65,6 +65,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private bool _initialized;
     private bool _disposed;
     private string? _lastDetailOptionsGid;
+    private DateTimeOffset _lastScheduledUpdateClockCheckUtc = DateTimeOffset.UtcNow;
 
     private readonly List<TaskItemViewModel> _activeTasks = [];
     private readonly List<TaskItemViewModel> _waitingTasks = [];
@@ -72,7 +73,15 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly Dictionary<string, TaskItemViewModel> _taskCache = new(StringComparer.Ordinal);
     private readonly List<TaskItemViewModel> _selectedTasks = [];
 
-    [ObservableProperty] private AppNavigationSection _selectedSection = AppNavigationSection.Downloading;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsDownloadingSelected))]
+    [NotifyPropertyChangedFor(nameof(IsWaitingSelected))]
+    [NotifyPropertyChangedFor(nameof(IsStoppedSelected))]
+    [NotifyPropertyChangedFor(nameof(IsNewTaskSelected))]
+    [NotifyPropertyChangedFor(nameof(IsEngineStatusSelected))]
+    [NotifyPropertyChangedFor(nameof(IsAria2SettingsSelected))]
+    [NotifyPropertyChangedFor(nameof(IsAppSettingsSelected))]
+    private AppNavigationSection _selectedSection = AppNavigationSection.Downloading;
     [ObservableProperty] private string _searchQuery = string.Empty;
     [ObservableProperty] private TaskSortField _sortField = TaskSortField.Default;
     [ObservableProperty] private bool _sortDescending;
@@ -84,14 +93,28 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _quickMaxUploadLimit = "0";
 
     [ObservableProperty] private bool _isKeepingAwake;
-    [ObservableProperty] private string _keepAwakeStatusText = "防休眠待命";
-    [ObservableProperty] private string _keepAwakeTooltip = "下载或排队期间阻止系统休眠，点击切换开关";
+    [ObservableProperty] private string _keepAwakeStatusText = "下载时阻止休眠";
+    [ObservableProperty] private string _keepAwakeTooltip = "已开启下载期间阻止电脑休眠（当前无活动或排队任务，系统可正常休眠）\n点击前往设置";
     [ObservableProperty] private string _enginePillText = "正在初始化…";
     [ObservableProperty] private BadgeTone _enginePillTone = BadgeTone.Caution;
 
-    [ObservableProperty] private int _activeBadgeCount;
-    [ObservableProperty] private int _waitingBadgeCount;
-    [ObservableProperty] private int _stoppedBadgeCount;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasActiveTasks))]
+    [NotifyPropertyChangedFor(nameof(DownloadingTooltip))]
+    [NotifyPropertyChangedFor(nameof(TasksSummaryText))]
+    private int _activeBadgeCount;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasWaitingTasks))]
+    [NotifyPropertyChangedFor(nameof(WaitingTooltip))]
+    [NotifyPropertyChangedFor(nameof(TasksSummaryText))]
+    private int _waitingBadgeCount;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(HasStoppedTasks))]
+    [NotifyPropertyChangedFor(nameof(StoppedTooltip))]
+    [NotifyPropertyChangedFor(nameof(TasksSummaryText))]
+    private int _stoppedBadgeCount;
     [ObservableProperty] private bool _isWaitingSection;
     [ObservableProperty] private bool _isStoppedSection;
     [ObservableProperty] private bool _isTaskListEmpty = true;
@@ -146,6 +169,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public IReadOnlyList<TaskItemViewModel> SelectedTasks => _selectedTasks;
     public bool ConfirmTaskRemoval => _settingsStore.Current.ConfirmTaskRemoval;
     public bool CopyWithFieldNamePrefix => _settingsStore.Current.CopyWithFieldNamePrefix;
+
+    public bool IsDownloadingSelected => SelectedSection == AppNavigationSection.Downloading;
+    public bool IsWaitingSelected => SelectedSection == AppNavigationSection.Waiting;
+    public bool IsStoppedSelected => SelectedSection == AppNavigationSection.Stopped;
+    public bool IsNewTaskSelected => SelectedSection == AppNavigationSection.NewTask;
+    public bool IsEngineStatusSelected => SelectedSection == AppNavigationSection.EngineStatus;
+    public bool IsAria2SettingsSelected => SelectedSection is >= AppNavigationSection.Aria2Basic and <= AppNavigationSection.Aria2Advanced;
+    public bool IsAppSettingsSelected => SelectedSection == AppNavigationSection.AppSettings;
+
+    public bool HasActiveTasks => ActiveBadgeCount > 0;
+    public bool HasWaitingTasks => WaitingBadgeCount > 0;
+    public bool HasStoppedTasks => StoppedBadgeCount > 0;
+    public string DownloadingTooltip => $"正在下载 ({ActiveBadgeCount})";
+    public string WaitingTooltip => $"正在等待 / 暂停 ({WaitingBadgeCount})";
+    public string StoppedTooltip => $"已完成 / 已停止 ({StoppedBadgeCount})";
+    public string TasksSummaryText => $"活动 {ActiveBadgeCount} · 等待 {WaitingBadgeCount} · 已完成 {StoppedBadgeCount}";
 
     public event EventHandler<IReadOnlyList<string>>? NewTaskRequested;
     public event EventHandler<AppNavigationSection>? NavigationRequested;
@@ -219,10 +258,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             await EngineStatus.RefreshVersionDetailsAsync();
             await Aria2Settings.RefreshLiveOptionsAsync();
-            if (_settingsStore.Current.AutoCheckEngineUpdates)
-            {
-                _ = EngineStatus.CheckUpdateAsync();
-            }
+            CheckForScheduledEngineUpdate();
+        }
+    }
+
+    private void CheckForScheduledEngineUpdate()
+    {
+        var settings = _settingsStore.Current;
+        if (!settings.AutoCheckEngineUpdates) return;
+        var interval = TimeSpan.FromHours(Math.Max(1, settings.EngineUpdateCheckIntervalHours));
+        if (settings.LastEngineUpdateCheckUtc is not { } last || DateTimeOffset.UtcNow - last >= interval)
+        {
+            _ = EngineStatus.CheckForScheduledUpdateAsync(settings.AutoInstallEngineUpdates, () => ActiveBadgeCount == 0);
         }
     }
 
@@ -236,6 +283,12 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 if (_rpcClient.IsConnected)
                 {
                     await PollOnceAsync(isVisible, token);
+                    var now = DateTimeOffset.UtcNow;
+                    if (now - _lastScheduledUpdateClockCheckUtc >= TimeSpan.FromMinutes(1))
+                    {
+                        _lastScheduledUpdateClockCheckUtc = now;
+                        CheckForScheduledEngineUpdate();
+                    }
                 }
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested)
@@ -305,6 +358,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     RefreshVisibleTasks();
                     UpdateSelectionCapabilities();
                 }
+
+                if (stat.NumActive == 0)
+                    _ = EngineStatus.TryInstallPendingUpdateAsync(stat.NumActive);
             });
         }
 
@@ -764,21 +820,18 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var enabled = _settingsStore.Current.PreventSleepWhileDownloading;
         if (!enabled)
         {
-            KeepAwakeStatusText = "防休眠已关闭";
-            KeepAwakeTooltip = "防休眠已关闭（点击开启：下载或排队期间阻止电脑睡眠）";
+            KeepAwakeStatusText = "未开启阻止休眠";
+            KeepAwakeTooltip = "下载期间阻止电脑休眠已关闭（点击前往设置开启）";
         }
         else if (_powerService.IsKeepingAwake)
         {
-            KeepAwakeStatusText = "防休眠保活中";
-            var reason = string.IsNullOrWhiteSpace(_powerService.ActiveReason)
-                ? "正在阻止系统休眠"
-                : _powerService.ActiveReason;
-            KeepAwakeTooltip = $"防休眠保活中：{reason}\n点击可临时关闭";
+            KeepAwakeStatusText = "阻止休眠中";
+            KeepAwakeTooltip = $"正在阻止系统休眠（{ActiveBadgeCount} 个下载中 · {WaitingBadgeCount} 个排队）\n点击前往设置";
         }
         else
         {
-            KeepAwakeStatusText = "防休眠待命";
-            KeepAwakeTooltip = "已启用防休眠（当前无活动/排队下载任务，系统可正常休眠）";
+            KeepAwakeStatusText = "下载时阻止休眠";
+            KeepAwakeTooltip = "已开启下载期间阻止电脑休眠（当前无活动或排队任务，系统可正常休眠）\n点击前往设置";
         }
     }
 

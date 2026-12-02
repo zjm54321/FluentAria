@@ -4,72 +4,137 @@
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ic="using:FluentIcons.WinUI">
 
-    <ScrollViewer Padding="28,0,28,0" VerticalScrollBarVisibility="Auto">
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" MaxWidth="1000" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
+    <NavigationView
+        x:Name="CategoryNav"
+        IsBackButtonVisible="Collapsed"
+        IsPaneOpen="True"
+        IsPaneToggleButtonVisible="False"
+        IsSettingsVisible="False"
+        IsTitleBarAutoPaddingEnabled="False"
+        OpenPaneLength="220"
+        PaneDisplayMode="Left"
+        SelectionChanged="OnCategorySelectionChanged"
+        SelectionFollowsFocus="Disabled">
+        <NavigationView.PaneHeader>
+            <TextBlock
+                Margin="16,16,0,12"
+                Style="{StaticResource SubtitleTextBlockStyle}"
+                Text="Aria2 设置" />
+        </NavigationView.PaneHeader>
 
-            <StackPanel Padding="0,20,0,36" Spacing="20">
-                <!-- 页头与操作按钮 -->
-                <Grid ColumnSpacing="12">
-                    <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" />
-                        <ColumnDefinition Width="Auto" />
-                    </Grid.ColumnDefinitions>
+        <NavigationView.MenuItems>
+            <NavigationViewItem Content="基本设置" Tag="Basic">
+                <NavigationViewItem.Icon>
+                    <FontIcon FontSize="16" Glyph="&#xE713;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="HTTP / FTP / SFTP" Tag="HttpFtpSftp">
+                <NavigationViewItem.Icon>
+                    <FontIcon FontSize="16" Glyph="&#xE774;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="HTTP" Tag="Http">
+                <NavigationViewItem.Icon>
+                    <FontIcon FontSize="16" Glyph="&#xE71B;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="FTP / SFTP" Tag="FtpSftp">
+                <NavigationViewItem.Icon>
+                    <FontIcon FontSize="16" Glyph="&#xE753;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="BitTorrent" Tag="BitTorrent">
+                <NavigationViewItem.Icon>
+                    <FontIcon FontSize="16" Glyph="&#xE72D;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="Metalink" Tag="Metalink">
+                <NavigationViewItem.Icon>
+                    <FontIcon FontSize="16" Glyph="&#xE8A5;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="RPC" Tag="Rpc">
+                <NavigationViewItem.Icon>
+                    <FontIcon FontSize="16" Glyph="&#xE968;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+            <NavigationViewItem Content="高级设置" Tag="Advanced">
+                <NavigationViewItem.Icon>
+                    <FontIcon FontSize="16" Glyph="&#xE90F;" />
+                </NavigationViewItem.Icon>
+            </NavigationViewItem>
+        </NavigationView.MenuItems>
 
-                    <StackPanel Spacing="4">
-                        <TextBlock
-                            x:Name="SectionTitleText"
-                            Style="{StaticResource TitleTextBlockStyle}"
-                            Text="Aria2 设置" />
-                        <TextBlock
-                            x:Name="SectionSubtitleText"
-                            Style="{StaticResource CaptionSubtleTextBlockStyle}"
-                            Text="配置全局 Aria2 引擎参数，支持实时同步与 aria2.conf 导入。" />
-                    </StackPanel>
+        <ScrollViewer
+            x:Name="CategoryScroll"
+            Padding="24,0"
+            HorizontalScrollBarVisibility="Disabled"
+            VerticalScrollBarVisibility="Auto">
+            <Grid HorizontalAlignment="Stretch">
+                <StackPanel
+                    MaxWidth="960"
+                    Padding="0,20,0,36"
+                    HorizontalAlignment="Stretch"
+                    Spacing="20">
+                    <!-- 页头与操作按钮 -->
+                    <Grid ColumnSpacing="12">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
 
-                    <StackPanel
-                        Grid.Column="1"
-                        VerticalAlignment="Center"
-                        Orientation="Horizontal"
-                        Spacing="8">
-                        <Button
-                            Command="{x:Bind ViewModel.ImportLegacyDefaultCommand}"
-                            ToolTipService.ToolTip="{x:Bind ViewModel.LegacyDefaultConfPath}"
-                            Visibility="{x:Bind ViewModel.HasLegacyDefaultConf, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <ic:SymbolIcon FontSize="15" Symbol="DocumentArrowLeft" />
-                                <TextBlock Text="导入 .aria2-next 配置" />
-                            </StackPanel>
-                        </Button>
-                        <Button Click="OnPickConfFileClick">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <ic:SymbolIcon FontSize="15" Symbol="FolderOpen" />
-                                <TextBlock Text="导入 aria2.conf…" />
-                            </StackPanel>
-                        </Button>
-                        <Button
-                            Command="{x:Bind ViewModel.SaveAndApplyCommand}"
-                            IsEnabled="{x:Bind ViewModel.IsSaving, Mode=OneWay, Converter={StaticResource InvertedBoolConverter}}"
-                            Style="{StaticResource AccentButtonStyle}">
-                            <StackPanel Orientation="Horizontal" Spacing="6">
-                                <ic:SymbolIcon FontSize="15" Symbol="Save" />
-                                <TextBlock Text="应用并保存" />
-                            </StackPanel>
-                        </Button>
-                    </StackPanel>
-                </Grid>
+                        <StackPanel Spacing="4">
+                            <TextBlock
+                                x:Name="SectionTitleText"
+                                Style="{StaticResource TitleTextBlockStyle}"
+                                Text="Aria2 设置" />
+                            <TextBlock
+                                x:Name="SectionSubtitleText"
+                                Style="{StaticResource CaptionSubtleTextBlockStyle}"
+                                Text="配置全局 Aria2 引擎参数，支持实时同步与 aria2.conf 导入。" />
+                        </StackPanel>
 
-                <InfoBar
-                    IsOpen="{x:Bind ViewModel.HasStatusMessage, Mode=TwoWay}"
-                    Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
-                    Severity="{x:Bind GetSeverity(ViewModel.IsStatusError), Mode=OneWay}" />
+                        <StackPanel
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal"
+                            Spacing="8">
+                            <Button
+                                Command="{x:Bind ViewModel.ImportLegacyDefaultCommand}"
+                                ToolTipService.ToolTip="{x:Bind ViewModel.LegacyDefaultConfPath}"
+                                Visibility="{x:Bind ViewModel.HasLegacyDefaultConf, Mode=OneWay, Converter={StaticResource BoolToVisibilityConverter}}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <ic:SymbolIcon FontSize="15" Symbol="DocumentArrowLeft" />
+                                    <TextBlock Text="导入 .aria2-next 配置" />
+                                </StackPanel>
+                            </Button>
+                            <Button Click="OnPickConfFileClick">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <ic:SymbolIcon FontSize="15" Symbol="FolderOpen" />
+                                    <TextBlock Text="导入 aria2.conf…" />
+                                </StackPanel>
+                            </Button>
+                            <Button
+                                Command="{x:Bind ViewModel.SaveAndApplyCommand}"
+                                IsEnabled="{x:Bind ViewModel.IsSaving, Mode=OneWay, Converter={StaticResource InvertedBoolConverter}}"
+                                Style="{StaticResource AccentButtonStyle}">
+                                <StackPanel Orientation="Horizontal" Spacing="6">
+                                    <ic:SymbolIcon FontSize="15" Symbol="Save" />
+                                    <TextBlock Text="应用并保存" />
+                                </StackPanel>
+                            </Button>
+                        </StackPanel>
+                    </Grid>
 
-                <!-- 动态生成的 Aria2 设置卡片列 -->
-                <StackPanel x:Name="CardsHost" Spacing="4" />
-            </StackPanel>
-        </Grid>
-    </ScrollViewer>
+                    <InfoBar
+                        IsOpen="{x:Bind ViewModel.HasStatusMessage, Mode=TwoWay}"
+                        Message="{x:Bind ViewModel.StatusMessage, Mode=OneWay}"
+                        Severity="{x:Bind GetSeverity(ViewModel.IsStatusError), Mode=OneWay}" />
+
+                    <!-- 动态生成的 Aria2 设置卡片列 -->
+                    <StackPanel x:Name="CardsHost" Spacing="4" />
+                </StackPanel>
+            </Grid>
+        </ScrollViewer>
+    </NavigationView>
 </Page>

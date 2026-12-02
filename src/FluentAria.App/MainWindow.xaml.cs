@@ -4,8 +4,8 @@ using FluentAria.App.Views;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
-using Microsoft.UI.Xaml.Navigation;
 using WinUIEx;
 
 namespace FluentAria.App;
@@ -40,6 +40,8 @@ public sealed partial class MainWindow : WindowEx
 
     public Visibility CountToVisibility(int count) => count > 0 ? Visibility.Visible : Visibility.Collapsed;
     public Visibility BoolToVisibility(bool flag) => flag ? Visibility.Visible : Visibility.Collapsed;
+    public FluentIcons.Common.IconVariant BoolToIconVariant(bool isSelected)
+        => isSelected ? FluentIcons.Common.IconVariant.Filled : FluentIcons.Common.IconVariant.Regular;
 
     private void OnShellLoaded(object sender, RoutedEventArgs e)
     {
@@ -48,8 +50,32 @@ public sealed partial class MainWindow : WindowEx
 
         SelectNavItemByTag("Downloading");
         NavigateToSection(AppNavigationSection.Downloading);
+        FixStoreFooterScrollMeasure();
 
         _ = ViewModel.InitializeAsync(this, DispatcherQueue);
+    }
+
+    private void FixStoreFooterScrollMeasure()
+    {
+        if (FindDescendantByName<ScrollViewer>(MainNavView, "FooterItemsScrollViewer") is { } footerScroll)
+        {
+            footerScroll.VerticalScrollMode = ScrollMode.Auto;
+            footerScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        }
+    }
+
+    private static T? FindDescendantByName<T>(DependencyObject root, string name) where T : FrameworkElement
+    {
+        var count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            var child = VisualTreeHelper.GetChild(root, i);
+            if (child is T match && string.Equals(match.Name, name, StringComparison.Ordinal))
+                return match;
+            var nested = FindDescendantByName<T>(child, name);
+            if (nested is not null) return nested;
+        }
+        return null;
     }
 
     private void OnShellClosed(object sender, WindowEventArgs args)
@@ -58,27 +84,20 @@ public sealed partial class MainWindow : WindowEx
         ViewModel.NavigationRequested -= OnViewModelNavigationRequested;
     }
 
-    private void OnPaneToggleClick(object sender, RoutedEventArgs e)
-    {
-        MainNavView.IsPaneOpen = !MainNavView.IsPaneOpen;
-    }
-
-    private void OnTitleBackClick(object sender, RoutedEventArgs e)
-    {
-        if (ContentFrame.CanGoBack)
-        {
-            ContentFrame.GoBack();
-        }
-    }
-
     private void OnEngineStatusPillClick(object sender, RoutedEventArgs e)
     {
         NavigateAndSyncMenu(AppNavigationSection.EngineStatus);
     }
 
+    private void OnTasksSummaryClick(object sender, RoutedEventArgs e)
+    {
+        NavigateAndSyncMenu(AppNavigationSection.Downloading);
+    }
+
     private void OnKeepAwakeStatusClick(object sender, RoutedEventArgs e)
     {
-        ViewModel.TogglePreventSleep();
+        ViewModel.AppSettings.RequestedCategoryIndex = 3;
+        NavigateAndSyncMenu(AppNavigationSection.AppSettings);
     }
 
     private void OnNavSelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -93,7 +112,10 @@ public sealed partial class MainWindow : WindowEx
 
     private void NavigateAndSyncMenu(AppNavigationSection section, object? parameter = null)
     {
-        SelectNavItemByTag(section.ToString());
+        var navTag = section is >= AppNavigationSection.Aria2Basic and <= AppNavigationSection.Aria2Advanced
+            ? nameof(AppNavigationSection.Aria2Basic)
+            : section.ToString();
+        SelectNavItemByTag(navTag);
         NavigateToSection(section, parameter);
     }
 
@@ -186,18 +208,6 @@ public sealed partial class MainWindow : WindowEx
 
         ContentFrame.Navigate(pageType, parameter, transition);
         ContentFrame.BackStack.Clear();
-        if (TitleBackButton is not null)
-        {
-            TitleBackButton.Visibility = Visibility.Collapsed;
-        }
-    }
-
-    private void OnContentFrameNavigated(object sender, NavigationEventArgs e)
-    {
-        if (TitleBackButton is not null)
-        {
-            TitleBackButton.Visibility = ContentFrame.CanGoBack ? Visibility.Visible : Visibility.Collapsed;
-        }
     }
 
     private static Aria2SettingsSection MapAria2Section(AppNavigationSection section) => section switch

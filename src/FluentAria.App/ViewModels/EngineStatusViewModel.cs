@@ -21,11 +21,13 @@ public sealed partial class EngineStatusViewModel : ObservableObject
     private readonly IAria2RpcClient _rpcClient;
     private readonly IAria2ReleaseUpdater _releaseUpdater;
     private readonly ISettingsStore _settingsStore;
+    private readonly SemaphoreSlim _updateGate = new(1, 1);
 
     private readonly ObservableCollection<double> _downloadSeriesValues = [];
     private readonly ObservableCollection<double> _uploadSeriesValues = [];
     private readonly Queue<(double Down, double Up)> _pendingBuffer = new(HistoryCapacity);
     private EngineReleaseInfo? _latestRelease;
+    private EngineReleaseInfo? _pendingAutoInstallRelease;
     private string _cachedFeatures = "—";
 
     [ObservableProperty] private EngineLifecycleState _lifecycleState = EngineLifecycleState.Stopped;
@@ -52,6 +54,7 @@ public sealed partial class EngineStatusViewModel : ObservableObject
     [ObservableProperty] private double _updateProgress;
     [ObservableProperty] private bool _hasUpdateAvailable;
     [ObservableProperty] private string _latestReleaseVersion = string.Empty;
+    [ObservableProperty] private string _lastUpdateCheckText = "尚未检查";
     [ObservableProperty] private string _updateStatusMessage = "点击“检查更新”获取 GitHub 最新发行版";
 
     public ISeries[] Series { get; }
@@ -68,6 +71,7 @@ public sealed partial class EngineStatusViewModel : ObservableObject
         _rpcClient = rpcClient;
         _releaseUpdater = releaseUpdater;
         _settingsStore = settingsStore;
+        LastUpdateCheckText = settingsStore.Current.LastEngineUpdateCheckUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "尚未检查";
 
         for (int i = 0; i < HistoryCapacity; i++)
         {
@@ -223,58 +227,150 @@ public sealed partial class EngineStatusViewModel : ObservableObject
     }
 
     [RelayCommand]
-    public async Task CheckUpdateAsync()
+    public Task CheckUpdateAsync() => CheckUpdateInternalAsync(autoInstall: false, canInstallNow: null);
+
+    public Task CheckForScheduledUpdateAsync(bool autoInstall, Func<bool> canInstallNow)
+        => CheckUpdateInternalAsync(autoInstall, canInstallNow);
+
+    private async Task CheckUpdateInternalAsync(bool autoInstall, Func<bool>? canInstallNow)
     {
-        if (IsCheckingUpdate || IsInstallingUpdate) return;
-        IsCheckingUpdate = true;
-        UpdateStatusMessage = "正在查询 GitHub 最新 aria2-next 发行版…";
+        if (!await _updateGate.WaitAsync(0)) return;
         try
         {
-            var installed = await _releaseUpdater.GetInstalledVersionAsync(_engineManager.EngineExecutablePath);
-            if (string.IsNullOrWhiteSpace(installed) && EngineVersion != "—")
-                installed = EngineVersion;
+            IsCheckingUpdate = true;
+            UpdateStatusMessage = "正在查询 GitHub 最新 aria2-next 发行版…";
+            var shouldAutoInstall = false;
+            try
+            {
+                var installed = await _releaseUpdater.GetInstalledVersionAsync(_engineManager.EngineExecutablePath);
+                if (string.IsNullOrWhiteSpace(installed) && EngineVersion != "—")
+                    installed = EngineVersion;
 
-            InstalledVersionDisplay = string.IsNullOrWhiteSpace(installed) ? "未安装" : FormatVersionTag(installed);
+                InstalledVersionDisplay = string.IsNullOrWhiteSpace(installed) ? "未安装" : FormatVersionTag(installed);
 
-            var release = await _releaseUpdater.CheckLatestReleaseAsync();
-            if (release is null)
+                var release = await _releaseUpdater.CheckLatestReleaseAsync();
+                if (release is null)
+                {
+                    HasUpdateAvailable = false;
+                    LatestVersionDisplay = "获取失败";
+                    UpdateStatusMessage = "未能获取 GitHub 发行版信息。";
+                    return;
+                }
+
+                _latestRelease = release;
+                LatestReleaseVersion = release.Version;
+                LatestVersionDisplay = FormatVersionTag(release.Version);
+
+                if (_releaseUpdater.IsUpdateAvailable(installed, release.Version))
+                {
+                    HasUpdateAvailable = true;
+                    UpdateButtonLabel = $"立即更新到 {LatestVersionDisplay}";
+                    UpdateStatusMessage = $"发现新版本 {LatestVersionDisplay}（当前已安装 {InstalledVersionDisplay}）";
+                    shouldAutoInstall = autoInstall;
+                }
+                else
+                {
+                    _pendingAutoInstallRelease = null;
+                    HasUpdateAvailable = false;
+                    LatestVersionDisplay = $"{FormatVersionTag(release.Version)}（已是最新）";
+                    UpdateStatusMessage = $"当前已安装：{InstalledVersionDisplay}，已是最新版本。";
+                }
+            }
+            catch (Exception ex)
             {
                 HasUpdateAvailable = false;
-                LatestVersionDisplay = "获取失败";
-                UpdateStatusMessage = "未能获取 GitHub 发行版信息。";
-                return;
+                UpdateStatusMessage = $"检查更新失败：{ex.Message}";
+            }
+            finally
+            {
+                _settingsStore.Current.LastEngineUpdateCheckUtc = DateTimeOffset.UtcNow;
+                LastUpdateCheckText = _settingsStore.Current.LastEngineUpdateCheckUtc?.ToLocalTime().ToString("yyyy-MM-dd HH:mm") ?? "尚未检查";
+                try
+                {
+                    await _settingsStore.SaveAsync(_settingsStore.Current);
+                }
+                catch (Exception ex)
+                {
+                    UpdateStatusMessage += $"（检查时间保存失败：{ex.Message}）";
+                }
+                IsCheckingUpdate = false;
             }
 
-            _latestRelease = release;
-            LatestReleaseVersion = release.Version;
-            LatestVersionDisplay = FormatVersionTag(release.Version);
-
-            if (_releaseUpdater.IsUpdateAvailable(installed, release.Version))
+            if (shouldAutoInstall && _settingsStore.Current.AutoCheckEngineUpdates && _settingsStore.Current.AutoInstallEngineUpdates)
             {
-                HasUpdateAvailable = true;
-                UpdateButtonLabel = $"立即更新到 {LatestVersionDisplay}";
-                UpdateStatusMessage = $"发现新版本 {LatestVersionDisplay}（当前已安装 {InstalledVersionDisplay}）";
+                if (await CanAutoInstallAsync(canInstallNow))
+                {
+                    _pendingAutoInstallRelease = null;
+                    await InstallUpdateInternalAsync();
+                }
+                else
+                {
+                    _pendingAutoInstallRelease = _latestRelease;
+                    UpdateStatusMessage = $"已发现新版 {LatestVersionDisplay}，将在下载完成后自动更新";
+                }
             }
-            else
-            {
-                HasUpdateAvailable = false;
-                LatestVersionDisplay = $"{FormatVersionTag(release.Version)}（已是最新）";
-                UpdateStatusMessage = $"当前已安装：{InstalledVersionDisplay}，已是最新版本。";
-            }
-        }
-        catch (Exception ex)
-        {
-            HasUpdateAvailable = false;
-            UpdateStatusMessage = $"检查更新失败：{ex.Message}";
         }
         finally
         {
-            IsCheckingUpdate = false;
+            _updateGate.Release();
+        }
+    }
+
+    public async Task TryInstallPendingUpdateAsync(int activeCount)
+    {
+        if (_pendingAutoInstallRelease is null || activeCount != 0 || IsInstallingUpdate) return;
+        if (!await _updateGate.WaitAsync(0)) return;
+        try
+        {
+            if (_pendingAutoInstallRelease is null) return;
+            if (!_settingsStore.Current.AutoCheckEngineUpdates || !_settingsStore.Current.AutoInstallEngineUpdates)
+            {
+                _pendingAutoInstallRelease = null;
+                return;
+            }
+            if (!await CanAutoInstallAsync(() => activeCount == 0)) return;
+
+            _latestRelease = _pendingAutoInstallRelease;
+            _pendingAutoInstallRelease = null;
+            await InstallUpdateInternalAsync();
+        }
+        finally
+        {
+            _updateGate.Release();
+        }
+    }
+
+    private async Task<bool> CanAutoInstallAsync(Func<bool>? canInstallNow)
+    {
+        if (canInstallNow?.Invoke() != true || !_rpcClient.IsConnected) return false;
+        try
+        {
+            // Startup badges may not yet reflect downloads restored from the engine session.
+            var stat = await _rpcClient.GetGlobalStatAsync();
+            return stat.NumActive == 0 && canInstallNow();
+        }
+        catch
+        {
+            return false;
         }
     }
 
     [RelayCommand]
     public async Task InstallUpdateAsync()
+    {
+        if (!await _updateGate.WaitAsync(0)) return;
+        try
+        {
+            _pendingAutoInstallRelease = null;
+            await InstallUpdateInternalAsync();
+        }
+        finally
+        {
+            _updateGate.Release();
+        }
+    }
+
+    private async Task InstallUpdateInternalAsync()
     {
         if (_latestRelease is null || IsInstallingUpdate) return;
         IsInstallingUpdate = true;
@@ -286,17 +382,27 @@ public sealed partial class EngineStatusViewModel : ObservableObject
             await _engineManager.StopAsync();
             var progress = new Progress<double>(ratio => UpdateProgress = Math.Clamp(ratio * 100.0, 0, 100));
             await _releaseUpdater.DownloadAndInstallAsync(_latestRelease, _engineManager.EngineExecutablePath, progress);
-            await _engineManager.EnsureAndStartAsync(_settingsStore.Current);
+            var restarted = await _engineManager.EnsureAndStartAsync(_settingsStore.Current);
             await RefreshVersionDetailsAsync();
             HasUpdateAvailable = false;
             InstalledVersionDisplay = targetTag;
             LatestVersionDisplay = $"{targetTag}（已是最新）";
-            UpdateStatusMessage = $"已更新到 {targetTag} 并完成 SHA-256 校验，引擎已重新启动。";
+            UpdateStatusMessage = restarted
+                ? $"已更新到 {targetTag} 并完成 SHA-256 校验，引擎已重新启动。"
+                : $"已更新到 {targetTag} 并完成 SHA-256 校验，但引擎未能重新启动：{_engineManager.Status.Message}";
         }
         catch (Exception ex)
         {
             UpdateStatusMessage = $"更新引擎失败：{ex.Message}";
-            await _engineManager.EnsureAndStartAsync(_settingsStore.Current);
+            try
+            {
+                if (!await _engineManager.EnsureAndStartAsync(_settingsStore.Current))
+                    UpdateStatusMessage += $"；引擎未能重新启动：{_engineManager.Status.Message}";
+            }
+            catch (Exception restartException)
+            {
+                UpdateStatusMessage += $"；重新启动失败：{restartException.Message}";
+            }
         }
         finally
         {

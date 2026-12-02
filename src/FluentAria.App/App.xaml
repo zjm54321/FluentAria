@@ -7,6 +7,7 @@
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
                 <XamlControlsResources xmlns="using:Microsoft.UI.Xaml.Controls" />
+                <ResourceDictionary Source="ms-appx:///DevWinUI/Themes/Generic.xaml" />
                 <ResourceDictionary Source="ms-appx:///CommunityToolkit.WinUI.Controls.SettingsControls/Themes/Generic.xaml" />
                 <ResourceDictionary Source="ms-appx:///Styles/AppTokens.xaml" />
             </ResourceDictionary.MergedDictionaries>
@@ -59,6 +60,7 @@
             <conv:StringNotEmptyToBoolConverter x:Key="StringNotEmptyToBoolConverter" />
             <conv:ObjectNotNullToVisibilityConverter x:Key="ObjectNotNullToVisibilityConverter" />
             <conv:CountToVisibilityConverter x:Key="CountToVisibilityConverter" />
+            <conv:BoolToIconVariantConverter x:Key="BoolToIconVariantConverter" />
 
             <!-- 文字样式基线（继承 ContentControlThemeFontFamily） -->
             <Style x:Key="BaseTextBlockStyle" TargetType="TextBlock">

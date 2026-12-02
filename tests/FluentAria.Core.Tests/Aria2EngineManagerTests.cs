@@ -46,6 +46,32 @@ public sealed class Aria2EngineManagerTests
     }
 
     [Fact]
+    public void ImportsLegacyDownloadSettingsWithoutRetainingDhtFilePaths()
+    {
+        using var directory = new TestDirectory();
+        var path = directory.File("aria2.conf");
+        File.WriteAllText(path, """
+            dir=D:\Downloads
+            split=16
+            bt-tracker=udp://example:80
+            dht-file-path=C:\Users\Zhang\.aria2-next\dht.dat
+            dht-file-path6=C:\Users\Zhang\.aria2-next\dht6.dat
+            """);
+        var settings = new AppSettings();
+
+        Aria2EngineManager.ImportLegacyConfig(path, settings);
+
+        Assert.Equal(@"D:\Downloads", settings.DownloadDirectory);
+        Assert.Equal(16, settings.DefaultSplit);
+        Assert.Equal("udp://example:80", settings.BtTrackers);
+        Assert.Equal(@"D:\Downloads", settings.ExtraAria2Options["dir"]);
+        Assert.Equal("16", settings.ExtraAria2Options["split"]);
+        Assert.Equal("udp://example:80", settings.ExtraAria2Options["bt-tracker"]);
+        Assert.False(settings.ExtraAria2Options.ContainsKey("dht-file-path"));
+        Assert.False(settings.ExtraAria2Options.ContainsKey("dht-file-path6"));
+    }
+
+    [Fact]
     public void ImportsAdditionalOptionsAndPreservesEmptyProxyWithoutEmptyRpcOverrides()
     {
         using var directory = new TestDirectory();
@@ -132,7 +158,7 @@ public sealed class Aria2EngineManagerTests
         {
             "enable-rpc", "rpc-listen-port", "rpc-secret", "rpc-listen-all", "rpc-allow-origin-all", "rpc-secure",
             "input-file", "save-session", "save-session-interval", "log", "log-level", "listen-port",
-            "dht-listen-port", "enable-dht", "enable-dht6", "daemon", "rpc-user", "rpc-passwd"
+            "dht-listen-port", "dht-file-path", "dht-file-path6", "enable-dht", "enable-dht6", "daemon", "rpc-user", "rpc-passwd"
         }) settings.ExtraAria2Options[key] = "ignored-custom-value";
         settings.ExtraAria2Options["disk-cache"] = "64M";
         settings.ExtraAria2Options["file-allocation"] = "none";
@@ -160,6 +186,8 @@ public sealed class Aria2EngineManagerTests
         Assert.Equal("warn", configuration["log-level"]);
         Assert.Equal("51414", configuration["listen-port"]);
         Assert.Equal("51414", configuration["dht-listen-port"]);
+        Assert.Equal(Path.Combine(manager.ConfigDirectory, "dht.dat"), configuration["dht-file-path"]);
+        Assert.Equal(Path.Combine(manager.ConfigDirectory, "dht6.dat"), configuration["dht-file-path6"]);
         Assert.Equal("false", configuration["enable-dht"]);
         Assert.Equal("false", configuration["enable-dht6"]);
         settings.ExtraAria2Options["user-agent"] = "ignored\ncustom";

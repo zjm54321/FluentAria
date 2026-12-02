@@ -6,14 +6,13 @@
     xmlns:ic="using:FluentIcons.WinUI"
     xmlns:lvc="using:LiveChartsCore.SkiaSharpView.WinUI">
 
-    <ScrollViewer Padding="28,0,28,0" VerticalScrollBarVisibility="Auto">
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="*" MaxWidth="1000" />
-                <ColumnDefinition Width="Auto" />
-            </Grid.ColumnDefinitions>
-
-            <StackPanel Padding="0,20,0,36" Spacing="20">
+    <ScrollViewer Padding="32,0" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
+        <Grid HorizontalAlignment="Stretch">
+            <StackPanel
+                MaxWidth="1040"
+                Padding="0,24,0,36"
+                HorizontalAlignment="Stretch"
+                Spacing="20">
                 <!-- 标题与状态操作 -->
                 <Grid ColumnSpacing="12">
                     <Grid.ColumnDefinitions>
