@@ -2,7 +2,7 @@
 
 [![License: GPL-3.0](https://img.shields.io/badge/License-GPL--3.0-blue.svg)](LICENSE)
 ![Windows](https://img.shields.io/badge/Windows-11-0078D4)
-![Version](https://img.shields.io/badge/version-1.2612.1.0-005FB8)
+![Version](https://img.shields.io/badge/version-1.2612.2.0-005FB8)
 
 Windows 11 原生下载管理器：WinUI 3 / Fluent Design 界面，内置 **aria2-next** 下载引擎。
 

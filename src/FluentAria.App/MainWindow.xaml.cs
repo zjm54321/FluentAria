@@ -1,9 +1,11 @@
 using FluentAria.App.Contracts;
 using FluentAria.App.ViewModels;
 using FluentAria.App.Views;
+using FluentAria.Core.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
+using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Animation;
 using WinUIEx;
@@ -14,6 +16,9 @@ public sealed partial class MainWindow : WindowEx
 {
     private bool _shellInitialized;
     private bool _suppressNavSelection;
+    private NewTaskDialog? _activeNewTaskDialog;
+    private bool _isOpeningNewTaskDialog;
+    private List<string>? _pendingNewTaskDialogPayloads;
 
     public MainViewModel ViewModel { get; }
 
@@ -53,6 +58,12 @@ public sealed partial class MainWindow : WindowEx
         FixStoreFooterScrollMeasure();
 
         _ = ViewModel.InitializeAsync(this, DispatcherQueue);
+
+        if (_pendingNewTaskDialogPayloads is { } pending)
+        {
+            _pendingNewTaskDialogPayloads = null;
+            _ = ShowNewTaskDialogAsync(pending);
+        }
     }
 
     private void FixStoreFooterScrollMeasure()
@@ -173,20 +184,6 @@ public sealed partial class MainWindow : WindowEx
             return;
         }
 
-        if (section == AppNavigationSection.NewTask)
-        {
-            if (ContentFrame.CurrentSourcePageType == typeof(NewTaskPage) &&
-                ContentFrame.Content is NewTaskPage activeNewTaskPage)
-            {
-                if (parameter is IReadOnlyList<string> payloads && payloads.Count > 0)
-                    activeNewTaskPage.ApplyPayloads(payloads);
-                return;
-            }
-
-            NavigateFrame(typeof(NewTaskPage), parameter);
-            return;
-        }
-
         var targetPage = section switch
         {
             AppNavigationSection.Downloading or AppNavigationSection.Waiting or AppNavigationSection.Stopped => typeof(TasksPage),
@@ -222,10 +219,72 @@ public sealed partial class MainWindow : WindowEx
         _ => Aria2SettingsSection.Basic
     };
 
+    private void OnNewTaskAcceleratorInvoked(KeyboardAccelerator sender, KeyboardAcceleratorInvokedEventArgs args)
+    {
+        args.Handled = true;
+        ViewModel.RequestNewTask();
+    }
+
     private void OnViewModelNewTaskRequested(object? sender, IReadOnlyList<string> payloads)
     {
         if (!IsWindowVisibleToUser) ShowAndActivate();
-        NavigateAndSyncMenu(AppNavigationSection.NewTask, payloads);
+        _ = ShowNewTaskDialogAsync(payloads);
+    }
+
+    private async Task ShowNewTaskDialogAsync(IReadOnlyList<string> payloads)
+    {
+        if (_activeNewTaskDialog is not null)
+        {
+            if (payloads.Count > 0)
+                _activeNewTaskDialog.ApplyPayloads(payloads);
+            return;
+        }
+
+        if (RootElement.XamlRoot is null)
+        {
+            _pendingNewTaskDialogPayloads ??= [];
+            _pendingNewTaskDialogPayloads.AddRange(payloads);
+            return;
+        }
+
+        if (_isOpeningNewTaskDialog) return;
+
+        // Guard against WinUI 3's single-ContentDialog-at-a-time constraint
+        if (VisualTreeHelper.GetOpenPopupsForXamlRoot(RootElement.XamlRoot).Any(p => p.Child is ContentDialog))
+            return;
+
+        _isOpeningNewTaskDialog = true;
+        var dialog = new NewTaskDialog
+        {
+            XamlRoot = RootElement.XamlRoot
+        };
+        if (payloads.Count > 0)
+            dialog.ApplyPayloads(payloads);
+
+        _activeNewTaskDialog = dialog;
+        try
+        {
+            await dialog.ShowAsync();
+        }
+        finally
+        {
+            _activeNewTaskDialog = null;
+            _isOpeningNewTaskDialog = false;
+        }
+
+        if (dialog.SubmittedSuccess)
+        {
+            if (!string.IsNullOrWhiteSpace(dialog.SubmittedMessage))
+                ViewModel.ShowBanner(dialog.SubmittedMessage, InfoBarSeverity.Success);
+
+            var settings = App.Services.GetRequiredService<ISettingsStore>().Current;
+            if (settings.NavigateToDownloadingAfterCreate)
+            {
+                NavigateAndSyncMenu(dialog.SubmittedPaused
+                    ? AppNavigationSection.Waiting
+                    : AppNavigationSection.Downloading);
+            }
+        }
     }
 
     private void OnViewModelNavigationRequested(object? sender, AppNavigationSection section)

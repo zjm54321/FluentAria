@@ -18,7 +18,6 @@ public enum AppNavigationSection
     Downloading,
     Waiting,
     Stopped,
-    NewTask,
     EngineStatus,
     Aria2Basic,
     Aria2HttpFtpSftp,
@@ -72,12 +71,32 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly List<TaskItemViewModel> _stoppedTasks = [];
     private readonly Dictionary<string, TaskItemViewModel> _taskCache = new(StringComparer.Ordinal);
     private readonly List<TaskItemViewModel> _selectedTasks = [];
+    private readonly HashSet<string> _seenStoppedGids = new(StringComparer.Ordinal);
+    private readonly HashSet<string> _completedSinceLaunchGids = new(StringComparer.Ordinal);
+    private bool _hasSeededStoppedGids;
+
+    private readonly record struct ConnectionSnapshot(
+        string Key,
+        string Endpoint,
+        string ClientOrSource,
+        string ProgressText,
+        string DownloadSpeedText,
+        string UploadSpeedText,
+        string RoleLabel,
+        BadgeTone RoleTone);
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(IsDownloadingSelected))]
     [NotifyPropertyChangedFor(nameof(IsWaitingSelected))]
     [NotifyPropertyChangedFor(nameof(IsStoppedSelected))]
-    [NotifyPropertyChangedFor(nameof(IsNewTaskSelected))]
+    [NotifyPropertyChangedFor(nameof(IsDownloadingSection))]
+    [NotifyPropertyChangedFor(nameof(IsWaitingSection))]
+    [NotifyPropertyChangedFor(nameof(IsCompletedSection))]
+    [NotifyPropertyChangedFor(nameof(SectionHeaderTitle))]
+    [NotifyPropertyChangedFor(nameof(SectionSummarySubtitle))]
+    [NotifyPropertyChangedFor(nameof(SizeColumnHeader))]
+    [NotifyPropertyChangedFor(nameof(ProgressOrLocationColumnHeader))]
+    [NotifyPropertyChangedFor(nameof(SearchPlaceholderText))]
     [NotifyPropertyChangedFor(nameof(IsEngineStatusSelected))]
     [NotifyPropertyChangedFor(nameof(IsAria2SettingsSelected))]
     [NotifyPropertyChangedFor(nameof(IsAppSettingsSelected))]
@@ -102,22 +121,26 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [NotifyPropertyChangedFor(nameof(HasActiveTasks))]
     [NotifyPropertyChangedFor(nameof(DownloadingTooltip))]
     [NotifyPropertyChangedFor(nameof(TasksSummaryText))]
+    [NotifyPropertyChangedFor(nameof(SectionSummarySubtitle))]
     private int _activeBadgeCount;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasWaitingTasks))]
     [NotifyPropertyChangedFor(nameof(WaitingTooltip))]
     [NotifyPropertyChangedFor(nameof(TasksSummaryText))]
+    [NotifyPropertyChangedFor(nameof(SectionSummarySubtitle))]
     private int _waitingBadgeCount;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(HasStoppedTasks))]
     [NotifyPropertyChangedFor(nameof(StoppedTooltip))]
     [NotifyPropertyChangedFor(nameof(TasksSummaryText))]
+    [NotifyPropertyChangedFor(nameof(SectionSummarySubtitle))]
     private int _stoppedBadgeCount;
-    [ObservableProperty] private bool _isWaitingSection;
-    [ObservableProperty] private bool _isStoppedSection;
+
+    [ObservableProperty] private bool _hasUnseenCompletedTasks;
     [ObservableProperty] private bool _isTaskListEmpty = true;
+    [ObservableProperty] private bool _hasDetailConnections;
     [ObservableProperty] private string _emptyStateTitle = "暂无下载任务";
     [ObservableProperty] private string _emptyStateDescription = "点击“新建下载”，支持 HTTP / HTTPS / FTP / Magnet / ED2K 与 BT / Metalink 文件。";
 
@@ -139,9 +162,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     [ObservableProperty] private string _detailDir = string.Empty;
     [ObservableProperty] private string _detailMaxDownloadLimit = "0";
     [ObservableProperty] private string _detailMaxUploadLimit = "0";
-    [ObservableProperty] private double _detailSplit = 8;
+    [ObservableProperty] private double _detailSplit = 16;
     [ObservableProperty] private string _detailMinSplitSize = "20M";
-    [ObservableProperty] private double _detailMaxConnectionPerServer = 8;
+    [ObservableProperty] private double _detailMaxConnectionPerServer = 16;
     [ObservableProperty] private string _detailLowestSpeedLimit = "0";
     [ObservableProperty] private string _detailAllProxy = string.Empty;
     [ObservableProperty] private string _detailReferer = string.Empty;
@@ -173,10 +196,36 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     public bool IsDownloadingSelected => SelectedSection == AppNavigationSection.Downloading;
     public bool IsWaitingSelected => SelectedSection == AppNavigationSection.Waiting;
     public bool IsStoppedSelected => SelectedSection == AppNavigationSection.Stopped;
-    public bool IsNewTaskSelected => SelectedSection == AppNavigationSection.NewTask;
+    public bool IsDownloadingSection => SelectedSection == AppNavigationSection.Downloading;
+    public bool IsWaitingSection => SelectedSection == AppNavigationSection.Waiting;
+    public bool IsCompletedSection => SelectedSection == AppNavigationSection.Stopped;
     public bool IsEngineStatusSelected => SelectedSection == AppNavigationSection.EngineStatus;
     public bool IsAria2SettingsSelected => SelectedSection is >= AppNavigationSection.Aria2Basic and <= AppNavigationSection.Aria2Advanced;
     public bool IsAppSettingsSelected => SelectedSection == AppNavigationSection.AppSettings;
+
+    public string SectionHeaderTitle => SelectedSection switch
+    {
+        AppNavigationSection.Waiting => "等待中",
+        AppNavigationSection.Stopped => "已完成",
+        _ => "下载中"
+    };
+
+    public string SectionSummarySubtitle => SelectedSection switch
+    {
+        AppNavigationSection.Waiting => WaitingBadgeCount > 0 ? $"{WaitingBadgeCount} 个排队或已暂停" : "暂无等待任务",
+        AppNavigationSection.Stopped => StoppedBadgeCount > 0 ? $"{StoppedBadgeCount} 条记录" : "暂无历史记录",
+        _ => ActiveBadgeCount > 0 ? $"{ActiveBadgeCount} 个正在传输" : "暂无进行中任务"
+    };
+
+    public string SizeColumnHeader => IsCompletedSection ? "文件大小" : "大小";
+    public string ProgressOrLocationColumnHeader => IsCompletedSection ? "保存目录" : "进度";
+
+    public string SearchPlaceholderText => SelectedSection switch
+    {
+        AppNavigationSection.Waiting => "搜索等待中的任务...",
+        AppNavigationSection.Stopped => "搜索已完成或失败记录...",
+        _ => "搜索正在下载的任务..."
+    };
 
     public bool HasActiveTasks => ActiveBadgeCount > 0;
     public bool HasWaitingTasks => WaitingBadgeCount > 0;
@@ -432,6 +481,45 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             _taskCache.Remove(staleKey);
         }
+
+        UpdateUnseenCompletedState();
+    }
+
+    private void UpdateUnseenCompletedState()
+    {
+        var currentStoppedGids = _stoppedTasks.Select(t => t.Gid).ToHashSet(StringComparer.Ordinal);
+        _seenStoppedGids.IntersectWith(currentStoppedGids);
+        _completedSinceLaunchGids.IntersectWith(currentStoppedGids);
+
+        if (!_hasSeededStoppedGids)
+        {
+            foreach (var gid in currentStoppedGids)
+            {
+                if (!_completedSinceLaunchGids.Contains(gid))
+                    _seenStoppedGids.Add(gid);
+            }
+            _hasSeededStoppedGids = true;
+        }
+
+        if (SelectedSection == AppNavigationSection.Stopped)
+        {
+            _seenStoppedGids.UnionWith(currentStoppedGids);
+            _completedSinceLaunchGids.Clear();
+            HasUnseenCompletedTasks = false;
+            return;
+        }
+
+        HasUnseenCompletedTasks = currentStoppedGids.Any(gid => !_seenStoppedGids.Contains(gid));
+    }
+
+    private void MarkStoppedTasksAsSeen()
+    {
+        foreach (var task in _stoppedTasks)
+        {
+            _seenStoppedGids.Add(task.Gid);
+        }
+        _completedSinceLaunchGids.Clear();
+        HasUnseenCompletedTasks = false;
     }
 
     public void RefreshVisibleTasks()
@@ -609,9 +697,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                         {
                             if (DetailFiles[i].Index == files[i].Index)
                             {
-                                var wasSelected = DetailFiles[i].IsSelected;
-                                DetailFiles[i].UpdateFrom(files[i]);
-                                if (task.IsBitTorrent) DetailFiles[i].IsSelected = wasSelected;
+                                DetailFiles[i].UpdateFrom(files[i], preserveSelection: task.IsBitTorrent);
                             }
                             else
                             {
@@ -628,23 +714,34 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             }
             else if (tab == 3)
             {
-                var rows = new List<TaskDetailConnectionViewModel>();
+                var rows = new List<ConnectionSnapshot>();
+                var keyCounts = new Dictionary<string, int>(StringComparer.Ordinal);
+                string NextKey(string baseKey)
+                {
+                    var count = keyCounts.TryGetValue(baseKey, out var current) ? current : 0;
+                    keyCounts[baseKey] = count + 1;
+                    return count == 0 ? baseKey : $"{baseKey}#{count}";
+                }
+
                 if (task.IsBitTorrent && task.Status == DownloadTaskStatus.Active)
                 {
                     var peers = await _rpcClient.GetPeersAsync(task.Gid, token);
                     foreach (var p in peers)
                     {
                         var pct = ComputePeerProgress(p.Bitfield, task.NumPieces);
-                        rows.Add(new TaskDetailConnectionViewModel
-                        {
-                            Endpoint = $"{p.Ip}:{p.Port}",
-                            ClientOrSource = string.IsNullOrWhiteSpace(p.ClientName) ? "未知 BT 客户端" : p.ClientName!,
-                            ProgressText = pct,
-                            DownloadSpeedText = $"↓ {FormatHelpers.FormatSpeed(p.DownloadSpeed)}",
-                            UploadSpeedText = $"↑ {FormatHelpers.FormatSpeed(p.UploadSpeed)}",
-                            RoleLabel = p.Seeder ? "做种" : "对等节点",
-                            RoleTone = p.Seeder ? BadgeTone.Success : BadgeTone.Attention
-                        });
+                        var endpoint = $"{p.Ip}:{p.Port}";
+                        var baseKey = !string.IsNullOrWhiteSpace(p.PeerId)
+                            ? $"peer:{p.PeerId}:{endpoint}"
+                            : $"peer:{endpoint}";
+                        rows.Add(new ConnectionSnapshot(
+                            Key: NextKey(baseKey),
+                            Endpoint: endpoint,
+                            ClientOrSource: string.IsNullOrWhiteSpace(p.ClientName) ? "未知 BT 客户端" : p.ClientName!,
+                            ProgressText: pct,
+                            DownloadSpeedText: $"↓ {FormatHelpers.FormatSpeed(p.DownloadSpeed)}",
+                            UploadSpeedText: $"↑ {FormatHelpers.FormatSpeed(p.UploadSpeed)}",
+                            RoleLabel: p.Seeder ? "做种" : "对等节点",
+                            RoleTone: p.Seeder ? BadgeTone.Success : BadgeTone.Attention));
                     }
                 }
                 else if (task.Status == DownloadTaskStatus.Active)
@@ -654,25 +751,24 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     {
                         foreach (var s in g.Servers)
                         {
-                            rows.Add(new TaskDetailConnectionViewModel
-                            {
-                                Endpoint = s.CurrentUri,
-                                ClientOrSource = s.Uri,
-                                ProgressText = task.FormattedPercentText,
-                                DownloadSpeedText = $"↓ {FormatHelpers.FormatSpeed(s.DownloadSpeed)}",
-                                UploadSpeedText = "—",
-                                RoleLabel = "HTTP/镜像",
-                                RoleTone = BadgeTone.Attention
-                            });
+                            var baseKey = $"srv:{g.Index}:{s.CurrentUri}|{s.Uri}";
+                            rows.Add(new ConnectionSnapshot(
+                                Key: NextKey(baseKey),
+                                Endpoint: s.CurrentUri,
+                                ClientOrSource: s.Uri,
+                                ProgressText: task.FormattedPercentText,
+                                DownloadSpeedText: $"↓ {FormatHelpers.FormatSpeed(s.DownloadSpeed)}",
+                                UploadSpeedText: "—",
+                                RoleLabel: "HTTP/镜像",
+                                RoleTone: BadgeTone.Attention));
                         }
                     }
                 }
 
                 _dispatcher?.TryEnqueue(() =>
                 {
-                    if (SelectedTask?.Gid != task.Gid) return;
-                    DetailConnections.Clear();
-                    foreach (var r in rows) DetailConnections.Add(r);
+                    if (_disposed || SelectedTask?.Gid != task.Gid) return;
+                    ReconcileDetailConnections(rows);
                 });
             }
             else if (tab == 4 && _lastDetailOptionsGid != task.Gid)
@@ -685,9 +781,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     DetailDir = opts.TryGetValue("dir", out var d) ? d : task.Dir ?? string.Empty;
                     DetailMaxDownloadLimit = opts.TryGetValue("max-download-limit", out var dl) ? dl : "0";
                     DetailMaxUploadLimit = opts.TryGetValue("max-upload-limit", out var ul) ? ul : "0";
-                    DetailSplit = opts.TryGetValue("split", out var sp) && int.TryParse(sp, out var spv) ? Math.Clamp(spv, 1, 64) : 8;
+                    DetailSplit = opts.TryGetValue("split", out var sp) && int.TryParse(sp, out var spv) ? Math.Clamp(spv, 1, 128) : 16;
                     DetailMinSplitSize = opts.TryGetValue("min-split-size", out var mss) ? mss : "20M";
-                    DetailMaxConnectionPerServer = opts.TryGetValue("max-connection-per-server", out var mcps) && int.TryParse(mcps, out var mcpsv) ? Math.Clamp(mcpsv, 1, 16) : 8;
+                    DetailMaxConnectionPerServer = opts.TryGetValue("max-connection-per-server", out var mcps) && int.TryParse(mcps, out var mcpsv) ? Math.Clamp(mcpsv, 1, 128) : 16;
                     DetailLowestSpeedLimit = opts.TryGetValue("lowest-speed-limit", out var lsl) ? lsl : "0";
                     DetailAllProxy = opts.TryGetValue("all-proxy", out var px) ? px : string.Empty;
                     DetailReferer = opts.TryGetValue("referer", out var rf) ? rf : string.Empty;
@@ -707,6 +803,62 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
+    private void ReconcileDetailConnections(IReadOnlyList<ConnectionSnapshot> rows)
+    {
+        var desiredKeys = new HashSet<string>(rows.Count, StringComparer.Ordinal);
+        foreach (var row in rows)
+            desiredKeys.Add(row.Key);
+
+        for (int i = DetailConnections.Count - 1; i >= 0; i--)
+        {
+            if (!desiredKeys.Contains(DetailConnections[i].Key))
+                DetailConnections.RemoveAt(i);
+        }
+
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            int existingIndex = -1;
+            for (int j = i; j < DetailConnections.Count; j++)
+            {
+                if (string.Equals(DetailConnections[j].Key, row.Key, StringComparison.Ordinal))
+                {
+                    existingIndex = j;
+                    break;
+                }
+            }
+
+            if (existingIndex >= 0)
+            {
+                var existing = DetailConnections[existingIndex];
+                existing.Update(
+                    row.Endpoint,
+                    row.ClientOrSource,
+                    row.ProgressText,
+                    row.DownloadSpeedText,
+                    row.UploadSpeedText,
+                    row.RoleLabel,
+                    row.RoleTone);
+                if (existingIndex != i)
+                    DetailConnections.Move(existingIndex, i);
+            }
+            else
+            {
+                DetailConnections.Insert(i, new TaskDetailConnectionViewModel(
+                    row.Key,
+                    row.Endpoint,
+                    row.ClientOrSource,
+                    row.ProgressText,
+                    row.DownloadSpeedText,
+                    row.UploadSpeedText,
+                    row.RoleLabel,
+                    row.RoleTone));
+            }
+        }
+
+        HasDetailConnections = DetailConnections.Count > 0;
+    }
+
     private static string ComputePeerProgress(string? bitfield, int totalPieces)
     {
         if (string.IsNullOrEmpty(bitfield) || totalPieces <= 0) return "—";
@@ -720,8 +872,11 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
 
     partial void OnSelectedSectionChanged(AppNavigationSection value)
     {
-        IsWaitingSection = value == AppNavigationSection.Waiting;
-        IsStoppedSection = value == AppNavigationSection.Stopped;
+        if (value == AppNavigationSection.Stopped)
+        {
+            MarkStoppedTasksAsSeen();
+        }
+
         if (value is AppNavigationSection.Downloading or AppNavigationSection.Waiting or AppNavigationSection.Stopped)
         {
             _selectedTasks.Clear();
@@ -739,6 +894,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         _lastDetailOptionsGid = null;
         DetailFiles.Clear();
         DetailConnections.Clear();
+        HasDetailConnections = false;
         DetailOptionStatusMessage = string.Empty;
         IsDetailTaskInactive = value is not null && value.Status != DownloadTaskStatus.Active;
         if (value is not null)
@@ -860,6 +1016,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         if (_disposed || e.EventType is not (Aria2TaskEventType.Complete or Aria2TaskEventType.BtComplete or Aria2TaskEventType.Error))
             return;
+
+        _dispatcher?.TryEnqueue(() =>
+        {
+            if (_disposed) return;
+            if (SelectedSection == AppNavigationSection.Stopped)
+            {
+                _seenStoppedGids.Add(e.Gid);
+                HasUnseenCompletedTasks = false;
+            }
+            else
+            {
+                _completedSinceLaunchGids.Add(e.Gid);
+                if (!_seenStoppedGids.Contains(e.Gid))
+                    HasUnseenCompletedTasks = true;
+            }
+        });
 
         try
         {
@@ -1066,6 +1238,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         {
             await _rpcClient.PurgeDownloadResultAsync();
             _stoppedTasks.Clear();
+            _seenStoppedGids.Clear();
+            _completedSinceLaunchGids.Clear();
+            HasUnseenCompletedTasks = false;
             RefreshVisibleTasks();
         }
         catch (Exception ex)
@@ -1216,8 +1391,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
             {
                 if (!string.IsNullOrWhiteSpace(DetailDir) && DetailDir != "—")
                     opts["dir"] = DetailDir.Trim();
-                opts["split"] = Math.Clamp((int)Math.Round(DetailSplit), 1, 64).ToString(CultureInfo.InvariantCulture);
-                opts["max-connection-per-server"] = Math.Clamp((int)Math.Round(DetailMaxConnectionPerServer), 1, 16).ToString(CultureInfo.InvariantCulture);
+                opts["split"] = Math.Clamp((int)Math.Round(DetailSplit), 1, 128).ToString(CultureInfo.InvariantCulture);
+                opts["max-connection-per-server"] = Math.Clamp((int)Math.Round(DetailMaxConnectionPerServer), 1, 128).ToString(CultureInfo.InvariantCulture);
                 if (!string.IsNullOrWhiteSpace(DetailMinSplitSize))
                     opts["min-split-size"] = DetailMinSplitSize.Trim();
                 if (!string.IsNullOrWhiteSpace(DetailSeedRatio))

@@ -40,8 +40,8 @@ public sealed class AppSettings
     public int TaskRefreshIntervalMs { get; set; } = 1000;
 
     public int DefaultMaxConcurrentDownloads { get; set; } = 5;
-    public int DefaultSplit { get; set; } = 8;
-    public int DefaultMaxConnectionPerServer { get; set; } = 8;
+    public int DefaultSplit { get; set; } = 16;
+    public int DefaultMaxConnectionPerServer { get; set; } = 16;
     public string DefaultMaxDownloadLimit { get; set; } = "0";
     public string DefaultMaxUploadLimit { get; set; } = "0";
     public string SeedRatio { get; set; } = "1.0";

@@ -14,6 +14,7 @@ public sealed partial class PieceMapControl : UserControl
 {
     private readonly Image _image;
     private readonly TextBlock _emptyHint;
+    private WriteableBitmap? _bitmap;
     private double _lastWidth = 640;
 
     public static readonly DependencyProperty BitfieldProperty =
@@ -94,6 +95,7 @@ public sealed partial class PieceMapControl : UserControl
         var bitfield = Bitfield;
         if (total <= 0)
         {
+            _bitmap = null;
             _image.Source = null;
             _image.Visibility = Visibility.Collapsed;
             _emptyHint.Text = "当前任务尚未分配分片信息";
@@ -103,6 +105,7 @@ public sealed partial class PieceMapControl : UserControl
 
         if (MaxDisplayPieces > 0 && total > MaxDisplayPieces)
         {
+            _bitmap = null;
             _image.Source = null;
             _image.Visibility = Visibility.Collapsed;
             _emptyHint.Text = $"分片数量 ({total}) 超过当前显示上限 ({MaxDisplayPieces})，可在“应用设置 → 外观与显示”调整分片区块显示阈值。";
@@ -169,13 +172,22 @@ public sealed partial class PieceMapControl : UserControl
             }
         }
 
-        var bitmap = new WriteableBitmap(width, height);
-        using (var stream = bitmap.PixelBuffer.AsStream())
+        var needsNewBitmap = _bitmap is null || _bitmap.PixelWidth != width || _bitmap.PixelHeight != height;
+        if (needsNewBitmap)
+        {
+            _bitmap = new WriteableBitmap(width, height);
+        }
+
+        using (var stream = _bitmap!.PixelBuffer.AsStream())
         {
             stream.Write(pixels, 0, pixels.Length);
         }
-        bitmap.Invalidate();
-        _image.Source = bitmap;
+        _bitmap.Invalidate();
+
+        if (needsNewBitmap || !ReferenceEquals(_image.Source, _bitmap))
+        {
+            _image.Source = _bitmap;
+        }
     }
 
     public static bool IsPieceCompleted(string? hexBitfield, int pieceIndex)

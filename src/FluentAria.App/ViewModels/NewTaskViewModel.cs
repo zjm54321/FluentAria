@@ -71,9 +71,9 @@ public sealed partial class NewTaskViewModel : ObservableObject
     [ObservableProperty] private bool _allowOverwrite;                                      // 3. allow-overwrite
     [ObservableProperty] private string _maxDownloadLimit = "0";                            // 4. max-download-limit
     [ObservableProperty] private string _maxUploadLimit = "0";                              // 5. max-upload-limit
-    [ObservableProperty] private double _split = 8;                                         // 6. split
+    [ObservableProperty] private double _split = 16;                                        // 6. split
     [ObservableProperty] private string _minSplitSize = "20M";                              // 7. min-split-size
-    [ObservableProperty] private double _maxConnectionPerServer = 8;                        // 8. max-connection-per-server
+    [ObservableProperty] private double _maxConnectionPerServer = 16;                       // 8. max-connection-per-server
     [ObservableProperty] private string _lowestSpeedLimit = "0";                            // 9. lowest-speed-limit
     [ObservableProperty] private string _streamPieceSelector = "default";                   // 10. stream-piece-selector
     [ObservableProperty] private string _httpUser = string.Empty;                           // 11. http-user
@@ -147,8 +147,8 @@ public sealed partial class NewTaskViewModel : ObservableObject
     {
         var s = _settingsStore.Current;
         DownloadDirectory = s.DownloadDirectory;
-        Split = Math.Clamp(s.DefaultSplit, 1, 64);
-        MaxConnectionPerServer = Math.Clamp(s.DefaultMaxConnectionPerServer, 1, 16);
+        Split = Math.Clamp(s.DefaultSplit, 1, 128);
+        MaxConnectionPerServer = Math.Clamp(s.DefaultMaxConnectionPerServer, 1, 128);
         UserAgent = s.UserAgent;
         AllProxy = s.ProxyUrl;
         BtTracker = s.BtTrackers;
@@ -313,8 +313,8 @@ public sealed partial class NewTaskViewModel : ObservableObject
         {
             Dir = string.IsNullOrWhiteSpace(DownloadDirectory) ? null : DownloadDirectory.Trim(),
             Out = includeOut && !string.IsNullOrWhiteSpace(OutFileName) ? OutFileName.Trim() : null,
-            Split = Math.Clamp((int)Math.Round(Split), 1, 64),
-            MaxConnectionPerServer = Math.Clamp((int)Math.Round(MaxConnectionPerServer), 1, 16),
+            Split = Math.Clamp((int)Math.Round(Split), 1, 128),
+            MaxConnectionPerServer = Math.Clamp((int)Math.Round(MaxConnectionPerServer), 1, 128),
             MaxDownloadLimit = string.IsNullOrWhiteSpace(MaxDownloadLimit) ? null : MaxDownloadLimit.Trim(),
             UserAgent = string.IsNullOrWhiteSpace(UserAgent) ? null : UserAgent.Trim(),
             Referer = string.IsNullOrWhiteSpace(Referer) ? null : Referer.Trim(),

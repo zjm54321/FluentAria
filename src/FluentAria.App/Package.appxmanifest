@@ -8,7 +8,7 @@
   xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
   IgnorableNamespaces="uap rescap desktop com">
 
-  <Identity Name="FluentAria" Publisher="CN=FluentAria" Version="1.2612.1.0" />
+  <Identity Name="FluentAria" Publisher="CN=FluentAria" Version="1.2612.2.0" />
   <mp:PhoneIdentity PhoneProductId="a6f47e8c-2b19-4d30-9f41-7e83c5b2a190" PhonePublisherId="00000000-0000-0000-0000-000000000000" />
 
   <Properties>

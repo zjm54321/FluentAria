@@ -5,6 +5,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
 using Windows.ApplicationModel.DataTransfer;
 
 namespace FluentAria.App.Views;
@@ -93,11 +94,6 @@ public sealed partial class TasksPage : Page
             ViewModel.OpenTaskDetails(selected);
     }
 
-    private async void OnSplitRemoveClick(SplitButton sender, SplitButtonClickEventArgs args)
-    {
-        await RemoveSelectedWithConfirmAsync();
-    }
-
     private async void OnRemoveSelectedClick(object sender, RoutedEventArgs e)
     {
         await RemoveSelectedWithConfirmAsync();
@@ -116,6 +112,9 @@ public sealed partial class TasksPage : Page
         if (targets.Count == 0) return;
         if (ViewModel.ConfirmTaskRemoval && XamlRoot is not null)
         {
+            if (VisualTreeHelper.GetOpenPopupsForXamlRoot(XamlRoot).Any(p => p.Child is ContentDialog))
+                return;
+
             var msg = targets.Count == 1
                 ? $"确定要移除任务“{targets[0].Title}”吗？"
                 : $"确定要移除选中的 {targets.Count} 个任务吗？";
@@ -196,10 +195,15 @@ public sealed partial class TasksPage : Page
         var primary = ViewModel.SelectedTask ?? ViewModel.SelectedTasks.FirstOrDefault();
         var hasAny = primary is not null;
 
+        CtxStartItem.Visibility = ViewModel.IsWaitingSection ? Visibility.Visible : Visibility.Collapsed;
+        CtxPauseItem.Visibility = !ViewModel.IsCompletedSection ? Visibility.Visible : Visibility.Collapsed;
+        CtxRetryItem.Visibility = ViewModel.IsCompletedSection ? Visibility.Visible : Visibility.Collapsed;
+        CtxQueueSubMenu.Visibility = ViewModel.IsWaitingSection ? Visibility.Visible : Visibility.Collapsed;
+
         CtxStartItem.IsEnabled = ViewModel.CanStartSelected;
         CtxPauseItem.IsEnabled = ViewModel.CanPauseSelected;
         CtxRetryItem.IsEnabled = ViewModel.CanRetrySelected;
-        CtxQueueSubMenu.IsEnabled = ViewModel.SelectedSection == AppNavigationSection.Waiting && hasAny;
+        CtxQueueSubMenu.IsEnabled = ViewModel.IsWaitingSection && hasAny;
         CtxCopyUriItem.IsEnabled = !string.IsNullOrWhiteSpace(primary?.PrimaryUri);
         CtxCopyMagnetItem.IsEnabled = !string.IsNullOrWhiteSpace(primary?.MagnetLink);
         CtxOpenFolderItem.IsEnabled = primary?.CanOpenFolder ?? false;

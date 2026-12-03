@@ -35,6 +35,7 @@ public sealed partial class TaskItemViewModel : ObservableObject
     [ObservableProperty] private string _formattedUploaded = "0 B";
     [ObservableProperty] private string _shareRatioText = "0.00";
     [ObservableProperty] private string _formattedProgressText = "0 B / 0 B · 0%";
+    [ObservableProperty] private string _formattedDisplaySize = "0 B";
     [ObservableProperty] private string _formattedPercentText = "0.0%";
     [ObservableProperty] private string _formattedSpeed = "—";
     [ObservableProperty] private string _formattedDownloadSpeed = "0 B/s";
@@ -45,6 +46,8 @@ public sealed partial class TaskItemViewModel : ObservableObject
     [ObservableProperty] private string _formattedPieces = "—";
     [ObservableProperty] private double _progressPercent;
     [ObservableProperty] private bool _isIndeterminate;
+    [ObservableProperty] private bool _isActiveTask;
+    [ObservableProperty] private bool _isStoppedTask;
     [ObservableProperty] private bool _isBitTorrent;
     [ObservableProperty] private bool _isSeeding;
     [ObservableProperty] private string _taskTypeLabel = "HTTP";
@@ -70,6 +73,8 @@ public sealed partial class TaskItemViewModel : ObservableObject
     {
         Title = item.Title;
         Status = item.Status;
+        IsActiveTask = item.Status == DownloadTaskStatus.Active;
+        IsStoppedTask = item.Status is DownloadTaskStatus.Complete or DownloadTaskStatus.Error or DownloadTaskStatus.Removed;
         IsBitTorrent = item.Bittorrent is not null || !string.IsNullOrWhiteSpace(item.InfoHash);
         IsSeeding = item.Status == DownloadTaskStatus.Active
             && IsBitTorrent
@@ -117,6 +122,9 @@ public sealed partial class TaskItemViewModel : ObservableObject
         FormattedProgressText = item.TotalLength > 0
             ? $"{FormattedCompleted} / {FormattedSize}"
             : FormattedCompleted;
+        FormattedDisplaySize = item.Status == DownloadTaskStatus.Complete && item.TotalLength > 0
+            ? FormattedSize
+            : FormattedProgressText;
 
         FormattedDownloadSpeed = FormatHelpers.FormatSpeed(item.DownloadSpeed);
         FormattedUploadSpeed = FormatHelpers.FormatSpeed(item.UploadSpeed);
@@ -238,7 +246,7 @@ public sealed partial class TaskDetailFileViewModel : ObservableObject
         UpdateFrom(file);
     }
 
-    public void UpdateFrom(Aria2FileInfo file)
+    public void UpdateFrom(Aria2FileInfo file, bool preserveSelection = false)
     {
         Length = file.Length;
         SizeText = FormatHelpers.FormatBytes(file.Length);
@@ -247,18 +255,53 @@ public sealed partial class TaskDetailFileViewModel : ObservableObject
             : (file.Selected ? 1.0 : 0.0);
         ProgressPercent = ratio * 100.0;
         ProgressText = $"{ProgressPercent:0.0}%";
-        IsSelected = file.Selected;
+        if (!preserveSelection)
+            IsSelected = file.Selected;
         PriorityLabel = string.IsNullOrWhiteSpace(file.Priority) ? "默认" : file.Priority!;
     }
 }
 
-public sealed class TaskDetailConnectionViewModel
+public sealed partial class TaskDetailConnectionViewModel : ObservableObject
 {
-    public string Endpoint { get; init; } = string.Empty;
-    public string ClientOrSource { get; init; } = string.Empty;
-    public string ProgressText { get; init; } = "—";
-    public string DownloadSpeedText { get; init; } = "0 B/s";
-    public string UploadSpeedText { get; init; } = "0 B/s";
-    public string RoleLabel { get; init; } = string.Empty;
-    public BadgeTone RoleTone { get; init; } = BadgeTone.Neutral;
+    public string Key { get; }
+
+    [ObservableProperty] private string _endpoint = string.Empty;
+    [ObservableProperty] private string _clientOrSource = string.Empty;
+    [ObservableProperty] private string _progressText = "—";
+    [ObservableProperty] private string _downloadSpeedText = "0 B/s";
+    [ObservableProperty] private string _uploadSpeedText = "0 B/s";
+    [ObservableProperty] private string _roleLabel = string.Empty;
+    [ObservableProperty] private BadgeTone _roleTone = BadgeTone.Neutral;
+
+    public TaskDetailConnectionViewModel(
+        string key,
+        string endpoint,
+        string clientOrSource,
+        string progressText,
+        string downloadSpeedText,
+        string uploadSpeedText,
+        string roleLabel,
+        BadgeTone roleTone)
+    {
+        Key = key;
+        Update(endpoint, clientOrSource, progressText, downloadSpeedText, uploadSpeedText, roleLabel, roleTone);
+    }
+
+    public void Update(
+        string endpoint,
+        string clientOrSource,
+        string progressText,
+        string downloadSpeedText,
+        string uploadSpeedText,
+        string roleLabel,
+        BadgeTone roleTone)
+    {
+        Endpoint = endpoint;
+        ClientOrSource = clientOrSource;
+        ProgressText = progressText;
+        DownloadSpeedText = downloadSpeedText;
+        UploadSpeedText = uploadSpeedText;
+        RoleLabel = roleLabel;
+        RoleTone = roleTone;
+    }
 }

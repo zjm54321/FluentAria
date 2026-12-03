@@ -203,8 +203,8 @@ public sealed partial class Aria2SettingsViewModel : ObservableObject
             var oldSecret = s.RpcSecret;
 
             if (TryGetInt("max-concurrent-downloads", 1, 64, out var mcd)) s.DefaultMaxConcurrentDownloads = mcd;
-            if (TryGetInt("split", 1, 64, out var split)) s.DefaultSplit = split;
-            if (TryGetInt("max-connection-per-server", 1, 16, out var mcps)) s.DefaultMaxConnectionPerServer = mcps;
+            if (TryGetInt("split", 1, 128, out var split)) s.DefaultSplit = split;
+            if (TryGetInt("max-connection-per-server", 1, 128, out var mcps)) s.DefaultMaxConnectionPerServer = mcps;
             if (TryGetInt("listen-port", 1024, 65535, out var btPort)) s.BtPort = btPort;
             if (TryGetInt("rpc-listen-port", 1024, 65535, out var rpcPort)) s.PreferredRpcPort = rpcPort;
 
@@ -396,8 +396,8 @@ public sealed partial class Aria2SettingsViewModel : ObservableObject
             new("all-proxy-passwd", "代理密码 (all-proxy-passwd)", "全局代理认证密码", Aria2OptionKind.Text, ""),
             new("proxy-method", "代理请求方法 (proxy-method)", "HTTP 代理连接方法", Aria2OptionKind.Choice, "get", Choices: ["get", "tunnel"]),
             new("no-proxy", "不使用代理列表 (no-proxy)", "逗号分隔的域名/IP 列表", Aria2OptionKind.Text, ""),
-            new("max-connection-per-server", "单服务器最大连接数 (max-connection-per-server)", "同一服务器允许建立的最大并发连接数（1 - 16）", Aria2OptionKind.Number, "8", Min: 1, Max: 16),
-            new("split", "单任务分片数 (split)", "使用多少个连接下载同一文件（1 - 64）", Aria2OptionKind.Number, "8", Min: 1, Max: 64),
+            new("max-connection-per-server", "单服务器最大连接数 (max-connection-per-server)", "同一服务器允许建立的最大并发连接数（1 - 128）", Aria2OptionKind.Number, "16", Min: 1, Max: 128),
+            new("split", "单任务分片数 (split)", "使用多少个连接下载同一文件（1 - 128）", Aria2OptionKind.Number, "16", Min: 1, Max: 128),
             new("min-split-size", "最小分片大小 (min-split-size)", "小于此大小的文件不再继续拆分（支持 K / M）", Aria2OptionKind.Text, "20M"),
             new("lowest-speed-limit", "最低速度限制 (lowest-speed-limit)", "速度低于此值时关闭连接（0 为禁用）", Aria2OptionKind.Text, "0"),
             new("stream-piece-selector", "分片选择算法 (stream-piece-selector)", "HTTP/FTP 分段选择算法", Aria2OptionKind.Choice, "default", Choices: ["default", "inorder", "random", "geom"]),

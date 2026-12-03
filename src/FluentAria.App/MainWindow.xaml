@@ -8,6 +8,9 @@
     Title="FluentAria">
 
     <Grid x:Name="RootElement">
+        <Grid.KeyboardAccelerators>
+            <KeyboardAccelerator Key="N" Modifiers="Control" Invoked="OnNewTaskAcceleratorInvoked" />
+        </Grid.KeyboardAccelerators>
         <Grid.RowDefinitions>
             <RowDefinition Height="48" />
             <RowDefinition Height="*" />
@@ -85,7 +88,7 @@
                 </NavigationViewItem>
 
                 <NavigationViewItem
-                    dev:StoreNavigationViewItemAttach.ShowNotificationDot="{x:Bind ViewModel.HasStoppedTasks, Mode=OneWay}"
+                    dev:StoreNavigationViewItemAttach.ShowNotificationDot="{x:Bind ViewModel.HasUnseenCompletedTasks, Mode=OneWay}"
                     Content="已完成"
                     Tag="Stopped"
                     ToolTipService.ToolTip="{x:Bind ViewModel.StoppedTooltip, Mode=OneWay}">
@@ -93,17 +96,6 @@
                         <ic:SymbolIcon
                             IconVariant="{x:Bind BoolToIconVariant(ViewModel.IsStoppedSelected), Mode=OneWay}"
                             Symbol="CheckmarkCircle" />
-                    </NavigationViewItem.Icon>
-                </NavigationViewItem>
-
-                <NavigationViewItem
-                    Content="新建"
-                    Tag="NewTask"
-                    ToolTipService.ToolTip="新建下载任务">
-                    <NavigationViewItem.Icon>
-                        <ic:SymbolIcon
-                            IconVariant="{x:Bind BoolToIconVariant(ViewModel.IsNewTaskSelected), Mode=OneWay}"
-                            Symbol="AddCircle" />
                     </NavigationViewItem.Icon>
                 </NavigationViewItem>
 
