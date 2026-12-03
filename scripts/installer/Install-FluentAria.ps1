@@ -86,18 +86,16 @@ try {
 
     Add-Type -AssemblyName System.IO.Compression, System.IO.Compression.FileSystem
     $dependencies = @(foreach ($path in $dependencyPaths) { [pscustomobject]@{ Path = $path; Identity = Get-PackageIdentity $path } })
-    foreach ($dependency in $dependencies | Sort-Object @{ Expression = { $_.Identity.Framework }; Descending = $true }) {
+    foreach ($dependency in $dependencies) {
         $identity = $dependency.Identity
+        if (-not $identity.Framework) { throw "依赖包必须是 Framework 包：$($identity.Name)" }
         $installed = @(Get-AppxPackage -Name $identity.Name | Where-Object {
             $_.Name -ceq $identity.Name -and $_.Publisher -ceq $identity.Publisher -and
             [version]$_.Version -ge $identity.Version -and [string]$_.Architecture -ieq $identity.Architecture
         })
         if ($installed.Count) { Write-Host "依赖已安装：$($identity.Name)"; continue }
         Write-Host "正在安装依赖：$($identity.Name)"
-        $arguments = @{ Path = $dependency.Path; ForceApplicationShutdown = $true }
-        $otherDependencies = @($dependencyPaths | Where-Object { $_ -cne $dependency.Path })
-        if ($otherDependencies.Count) { $arguments.DependencyPath = $otherDependencies }
-        Add-AppxPackage @arguments
+        Add-AppxPackage -Path $dependency.Path -ForceApplicationShutdown
     }
     Write-Host "正在为当前用户安装 FluentAria v$($metadata.version)……"
     Add-AppxPackage -Path $msixPath -DependencyPath $dependencyPaths -ForceApplicationShutdown

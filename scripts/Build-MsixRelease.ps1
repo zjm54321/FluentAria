@@ -126,7 +126,13 @@ try {
     & (Join-Path $WindowsSdkBin 'makeappx.exe') pack /d $layout /p $msix /h SHA256 /o *> (Join-Path $OutputDirectory 'makeappx.log')
     if ($LASTEXITCODE -ne 0) { throw "MakeAppx failed ($LASTEXITCODE). See $OutputDirectory/makeappx.log." }
 
-    # Resolve the exact restored runtime, not an arbitrary version in the global NuGet cache.
+    # Stage only the signed Framework MSIX packages explicitly declared in AppxManifest.xml.
+    Add-Type -AssemblyName System.IO.Compression.FileSystem
+    $manifestNs = New-Object System.Xml.XmlNamespaceManager($manifest.NameTable)
+    $manifestNs.AddNamespace('f', 'http://schemas.microsoft.com/appx/manifest/foundation/windows10')
+    $declaredDependencies = @($manifest.SelectNodes('/f:Package/f:Dependencies/f:PackageDependency', $manifestNs))
+    if (-not $declaredDependencies.Count) { throw 'AppxManifest.xml declares no PackageDependency entries.' }
+
     $assets = Get-Content -LiteralPath (Join-Path $projectDirectory 'obj/project.assets.json') -Raw | ConvertFrom-Json
     $runtime = @($assets.libraries.PSObject.Properties | Where-Object { $_.Name -like 'Microsoft.WindowsAppSDK.Runtime/*' })
     if ($runtime.Count -ne 1) { throw 'Expected exactly one restored Microsoft.WindowsAppSDK.Runtime package.' }
@@ -136,10 +142,39 @@ try {
     })
     if ($runtimeDirectories.Count -ne 1) { throw 'Cannot uniquely locate the restored Windows App SDK Runtime redistributables.' }
     $dependencySource = Join-Path $runtimeDirectories[0] "tools/MSIX/win10-$architecture"
-    $runtimePackages = @(Get-ChildItem -LiteralPath $dependencySource -File -Filter '*.msix')
-    if (-not $runtimePackages.Count) { throw "No Windows App SDK Runtime dependency MSIX files found in $dependencySource." }
+    $candidatePackages = @(foreach ($package in (Get-ChildItem -LiteralPath $dependencySource -File -Filter '*.msix' | Sort-Object Name)) {
+        $zip = [IO.Compression.ZipFile]::OpenRead($package.FullName)
+        try {
+            $entry = $zip.GetEntry('AppxManifest.xml')
+            if (-not $entry) { continue }
+            $reader = [IO.StreamReader]::new($entry.Open())
+            try { [xml]$depXml = $reader.ReadToEnd() } finally { $reader.Dispose() }
+            [pscustomobject]@{
+                File = $package
+                Name = [string]$depXml.Package.Identity.Name
+                Publisher = [string]$depXml.Package.Identity.Publisher
+                Version = [version]$depXml.Package.Identity.Version
+                Architecture = [string]$depXml.Package.Identity.ProcessorArchitecture
+                Framework = ([string]$depXml.Package.Properties.Framework -ieq 'true')
+            }
+        } finally { $zip.Dispose() }
+    })
+    $matchedPackages = [Collections.Generic.List[IO.FileInfo]]::new()
+    foreach ($declared in $declaredDependencies) {
+        $reqName = $declared.GetAttribute('Name')
+        $reqPublisher = $declared.GetAttribute('Publisher')
+        $reqMinVersion = [version]$declared.GetAttribute('MinVersion')
+        $matches = @($candidatePackages | Where-Object {
+            $_.Framework -and $_.Name -ceq $reqName -and $_.Publisher -ceq $reqPublisher -and
+            $_.Architecture -ieq $architecture -and $_.Version -ge $reqMinVersion
+        })
+        if ($matches.Count -ne 1) {
+            throw "Expected exactly one Framework MSIX for declared dependency $reqName (>= $reqMinVersion, $architecture) in $dependencySource; found $($matches.Count)."
+        }
+        $matchedPackages.Add($matches[0].File)
+    }
     Reset-OutputChild 'dependencies'
-    $dependencies = @(foreach ($package in $runtimePackages | Sort-Object Name) {
+    $dependencies = @(foreach ($package in $matchedPackages | Sort-Object Name -Unique) {
         $destination = Join-Path (Join-Path $OutputDirectory 'dependencies') $package.Name
         Copy-Item -LiteralPath $package.FullName -Destination $destination -Force
         $destination
