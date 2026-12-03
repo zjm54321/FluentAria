@@ -90,7 +90,22 @@ public sealed partial class AppSettingsPage : Page
 
     private void OnEnginePropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        DispatcherQueue.TryEnqueue(SyncDynamicTexts);
+        if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is
+            nameof(EngineStatusViewModel.EngineStateLabel) or
+            nameof(EngineStatusViewModel.EngineStateTone) or
+            nameof(EngineStatusViewModel.UpdateStatusMessage) or
+            nameof(EngineStatusViewModel.InstalledVersionDisplay) or
+            nameof(EngineStatusViewModel.RpcPortText) or
+            nameof(EngineStatusViewModel.LatestVersionDisplay) or
+            nameof(EngineStatusViewModel.IsCheckingUpdate) or
+            nameof(EngineStatusViewModel.IsInstallingUpdate) or
+            nameof(EngineStatusViewModel.HasUpdateAvailable) or
+            nameof(EngineStatusViewModel.UpdateButtonLabel) or
+            nameof(EngineStatusViewModel.UpdateProgress) or
+            nameof(EngineStatusViewModel.LastUpdateCheckText))
+        {
+            DispatcherQueue.TryEnqueue(SyncDynamicTexts);
+        }
     }
 
     private void SyncDynamicTexts()
@@ -101,7 +116,7 @@ public sealed partial class AppSettingsPage : Page
         if (_customSoundDesc is not null)
             SettingsCardHelper.SetNote(_customSoundDesc, ViewModel.CustomSoundDisplay);
 
-        if (_customSoundCard is not null)
+        if (_customSoundCard is not null && _customSoundCard.IsEnabled != ViewModel.IsCustomSoundMode)
             _customSoundCard.IsEnabled = ViewModel.IsCustomSoundMode;
 
         if (_assocNote is not null)
@@ -112,31 +127,35 @@ public sealed partial class AppSettingsPage : Page
         var eng = ViewModel.Engine;
         if (_engineStateBadge is not null)
         {
-            _engineStateBadge.Text = eng.EngineStateLabel;
-            _engineStateBadge.Tone = eng.EngineStateTone;
+            if (_engineStateBadge.Text != eng.EngineStateLabel) _engineStateBadge.Text = eng.EngineStateLabel;
+            if (_engineStateBadge.Tone != eng.EngineStateTone) _engineStateBadge.Tone = eng.EngineStateTone;
         }
         if (_engineUpdateNote is not null)
             SettingsCardHelper.SetNote(_engineUpdateNote, eng.UpdateStatusMessage);
-        if (_installedVersionText is not null)
+        if (_installedVersionText is not null && _installedVersionText.Text != eng.InstalledVersionDisplay)
             _installedVersionText.Text = eng.InstalledVersionDisplay;
-        if (_rpcPortText is not null)
-            _rpcPortText.Text = $"RPC 端口 :{eng.RpcPortText}";
-        if (_latestVersionText is not null)
+        var rpcPortText = $"RPC 端口 :{eng.RpcPortText}";
+        if (_rpcPortText is not null && _rpcPortText.Text != rpcPortText)
+            _rpcPortText.Text = rpcPortText;
+        if (_latestVersionText is not null && _latestVersionText.Text != eng.LatestVersionDisplay)
             _latestVersionText.Text = eng.LatestVersionDisplay;
-        if (_checkUpdateBtn is not null)
-            _checkUpdateBtn.IsEnabled = !eng.IsCheckingUpdate && !eng.IsInstallingUpdate;
-        if (_installUpdateCard is not null)
-            _installUpdateCard.Visibility = eng.HasUpdateAvailable ? Visibility.Visible : Visibility.Collapsed;
+        var canCheckUpdate = !eng.IsCheckingUpdate && !eng.IsInstallingUpdate;
+        if (_checkUpdateBtn is not null && _checkUpdateBtn.IsEnabled != canCheckUpdate)
+            _checkUpdateBtn.IsEnabled = canCheckUpdate;
+        var installVisibility = eng.HasUpdateAvailable ? Visibility.Visible : Visibility.Collapsed;
+        if (_installUpdateCard is not null && _installUpdateCard.Visibility != installVisibility)
+            _installUpdateCard.Visibility = installVisibility;
         if (_installUpdateBtn is not null)
         {
-            _installUpdateBtn.Content = eng.UpdateButtonLabel;
-            _installUpdateBtn.IsEnabled = !eng.IsInstallingUpdate;
+            if (!Equals(_installUpdateBtn.Content, eng.UpdateButtonLabel)) _installUpdateBtn.Content = eng.UpdateButtonLabel;
+            if (_installUpdateBtn.IsEnabled != !eng.IsInstallingUpdate) _installUpdateBtn.IsEnabled = !eng.IsInstallingUpdate;
         }
         if (_installUpdateNote is not null)
             SettingsCardHelper.SetNote(_installUpdateNote, eng.UpdateStatusMessage);
-        if (_updateProgressCard is not null)
-            _updateProgressCard.Visibility = eng.IsInstallingUpdate ? Visibility.Visible : Visibility.Collapsed;
-        if (_updateProgressBar is not null)
+        var progressVisibility = eng.IsInstallingUpdate ? Visibility.Visible : Visibility.Collapsed;
+        if (_updateProgressCard is not null && _updateProgressCard.Visibility != progressVisibility)
+            _updateProgressCard.Visibility = progressVisibility;
+        if (_updateProgressBar is not null && !_updateProgressBar.Value.Equals(eng.UpdateProgress))
             _updateProgressBar.Value = eng.UpdateProgress;
     }
 

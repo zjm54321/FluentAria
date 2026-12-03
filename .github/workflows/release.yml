@@ -1,0 +1,222 @@
+name: Build and Release
+
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      publish_release:
+        description: '发布与应用清单版本一致的 GitHub Release（需要正式签名密钥）'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: fluentaria-release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: '1'
+
+jobs:
+  release:
+    runs-on: windows-2025
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+
+      - name: Test Core
+        run: |
+          New-Item -ItemType Directory -Path artifacts/release -Force | Out-Null
+          dotnet test tests/FluentAria.Core.Tests/FluentAria.Core.Tests.csproj -c Release -p:Platform=x64 --nologo 2>&1 |
+            Tee-Object -FilePath artifacts/release/core-tests.log
+          if ($LASTEXITCODE -ne 0) { throw "Core unit tests failed ($LASTEXITCODE)." }
+
+      - name: Resolve and validate release version
+        id: info
+        env:
+          PUBLISH_RELEASE: ${{ startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          [xml]$manifest = Get-Content src/FluentAria.App/Package.appxmanifest -Raw
+          $identity = $manifest.Package.Identity
+          $version = [string]$identity.Version
+          if ($version -notmatch '^\d+\.\d+\.\d+\.\d+$' -or $identity.Name -cne 'FluentAria' -or $identity.Publisher -cne 'CN=FluentAria') {
+            throw 'Invalid FluentAria package identity or version.'
+          }
+          $tag = "v$version"
+          if ($env:GITHUB_REF.StartsWith('refs/tags/v') -and $env:GITHUB_REF_NAME -cne $tag) {
+            throw "Tag $env:GITHUB_REF_NAME does not match manifest version $tag."
+          }
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "publish=$($env:PUBLISH_RELEASE.ToLowerInvariant())" >> $env:GITHUB_OUTPUT
+
+      - name: Import signing certificate
+        id: cert
+        env:
+          SIGNING_PFX_BASE64: ${{ secrets.SIGNING_PFX_BASE64 }}
+          SIGNING_PFX_PASSWORD: ${{ secrets.SIGNING_PFX_PASSWORD }}
+          SIGNING_CERT_THUMBPRINT: ${{ secrets.SIGNING_CERT_THUMBPRINT }}
+          PUBLISH_RELEASE: ${{ steps.info.outputs.publish }}
+        run: |
+          if ($env:PUBLISH_RELEASE -eq 'true') {
+            ./scripts/ci/Import-SigningCertificate.ps1
+          } else {
+            ./scripts/ci/Import-SigningCertificate.ps1 -AllowEphemeral
+          }
+
+      - name: Build, pack, and sign MSIX
+        run: ./scripts/Build-MsixRelease.ps1 -Platform x64 -Configuration Release -CertificateThumbprint '${{ steps.cert.outputs.thumbprint }}'
+
+      - name: Verify MSIX signature with temporary runner trust
+        env:
+          EXPECTED_THUMBPRINT: ${{ steps.cert.outputs.thumbprint }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $result = Get-Content artifacts/release/build-result.json -Raw | ConvertFrom-Json
+          $command = Get-Content artifacts/release/publish.command.json -Raw | ConvertFrom-Json
+          $signTool = Join-Path $command.windowsSdkBin 'signtool.exe'
+          $cert = [Security.Cryptography.X509Certificates.X509Certificate2]::new([IO.File]::ReadAllBytes($result.cer))
+          $addedStores = [Collections.Generic.List[string]]::new()
+          try {
+            if ($cert.Subject -cne 'CN=FluentAria' -or $cert.Thumbprint -cne $env:EXPECTED_THUMBPRINT) { throw 'Unexpected package signing certificate.' }
+            # Only the disposable CI runner trusts this public certificate, and only for verification.
+            foreach ($name in @('TrustedPeople', 'Root')) {
+              $store = [Security.Cryptography.X509Certificates.X509Store]::new($name, 'LocalMachine')
+              $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+              try {
+                if ($store.Certificates.Find([Security.Cryptography.X509Certificates.X509FindType]::FindByThumbprint, $cert.Thumbprint, $false).Count -eq 0) {
+                  $store.Add($cert)
+                  $addedStores.Add($name)
+                }
+              } finally { $store.Close() }
+            }
+            & $signTool verify /pa $result.msix *> artifacts/release/sign-verify.log
+            if ($LASTEXITCODE -ne 0) { throw "SignTool verify failed ($LASTEXITCODE). See sign-verify.log." }
+            $signature = Get-AuthenticodeSignature -LiteralPath $result.msix
+            if ($signature.Status -ne 'Valid' -or -not $signature.SignerCertificate -or
+                $signature.SignerCertificate.Thumbprint -cne $env:EXPECTED_THUMBPRINT -or $signature.SignerCertificate.Subject -cne 'CN=FluentAria') {
+              throw 'MSIX Authenticode signature or signer validation failed.'
+            }
+          } finally {
+            try {
+              foreach ($name in $addedStores) {
+                $store = [Security.Cryptography.X509Certificates.X509Store]::new($name, 'LocalMachine')
+                $store.Open([Security.Cryptography.X509Certificates.OpenFlags]::ReadWrite)
+                try { $store.Remove($cert) } finally { $store.Close() }
+              }
+            } finally { $cert.Dispose() }
+          }
+
+      - name: Package one-click delivery ZIP and checksums
+        id: delivery
+        env:
+          CERTIFICATE_THUMBPRINT: ${{ steps.cert.outputs.thumbprint }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $delivery = ./scripts/Make-Delivery.ps1 -CertificateThumbprint $env:CERTIFICATE_THUMBPRINT
+          $result = Get-Content artifacts/release/build-result.json -Raw | ConvertFrom-Json
+          $files = @($delivery.Zip, $result.msix, $result.cer)
+          $checksums = @(foreach ($file in $files) {
+            '{0}  {1}' -f (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash.ToLowerInvariant(), [IO.Path]::GetFileName($file)
+          })
+          $checksums | Set-Content artifacts/release/SHA256SUMS.txt -Encoding utf8NoBOM
+          "zip=$($delivery.Zip)" >> $env:GITHUB_OUTPUT
+          "msix=$($result.msix)" >> $env:GITHUB_OUTPUT
+          "cer=$($result.cer)" >> $env:GITHUB_OUTPUT
+
+      - name: Upload signed delivery artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: FluentAria-${{ steps.info.outputs.version }}-x64-${{ github.run_number }}
+          path: |
+            ${{ steps.delivery.outputs.zip }}
+            ${{ steps.delivery.outputs.msix }}
+            ${{ steps.delivery.outputs.cer }}
+            artifacts/release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/v') || inputs.publish_release == true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_VERSION: ${{ steps.info.outputs.version }}
+          RELEASE_TAG: ${{ steps.info.outputs.tag }}
+          DELIVERY_ZIP: ${{ steps.delivery.outputs.zip }}
+          RELEASE_MSIX: ${{ steps.delivery.outputs.msix }}
+          RELEASE_CER: ${{ steps.delivery.outputs.cer }}
+          CERTIFICATE_THUMBPRINT: ${{ steps.cert.outputs.thumbprint }}
+          EPHEMERAL_CERTIFICATE: ${{ steps.cert.outputs.ephemeral }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          if ($env:EPHEMERAL_CERTIFICATE -ne 'false') { throw 'An ephemeral CI certificate must never be published.' }
+          $checksums = Get-Content artifacts/release/SHA256SUMS.txt -Raw
+          $notes = @"
+          ## FluentAria v$env:RELEASE_VERSION
+
+          Windows x64 安装包（适用于支持当前应用清单最低版本的 Windows 10/11）。
+
+          ### 一键安装（推荐）
+          1. 下载 **FluentAria-$env:RELEASE_VERSION-x64.zip**，右键 ZIP 选择“全部解压缩”。
+          2. 双击 **安装 FluentAria.cmd**。首次安装会弹出管理员确认，仅导入 FluentAria 公钥证书到“本地计算机 → 受信任人”，不会导入根证书。
+          3. 安装器会校验 SHA-256、安装随附 Windows App SDK Runtime 依赖，并为当前用户安装应用；请勿以其他管理员账户运行整个安装器。
+          4. 完成后从开始菜单启动 FluentAria；可在开始菜单右键卸载，或在“设置 → 应用”中卸载。
+
+          ### 手动安装与校验
+          - 独立 MSIX 供熟悉 Windows 旁加载的用户使用；仍需信任随附 FluentAria.cer，并自行提供 Windows App SDK Runtime 依赖。推荐使用包含依赖的一键安装 ZIP。
+          - 公钥证书发布者：CN=FluentAria；证书指纹：$env:CERTIFICATE_THUMBPRINT。
+          - 可使用 PowerShell 的 Get-FileHash -Algorithm SHA256 检查下载文件，预期值同时见附件 SHA256SUMS.txt。
+
+          ### SHA-256
+          ~~~text
+          $checksums
+          ~~~
+
+          ### 开源许可
+          FluentAria 按 **GNU General Public License v3.0（GPL-3.0）** 分发。对应源码见本版本标签，完整许可见仓库 LICENSE；第三方依赖遵循各自许可。
+          "@
+          $notes | Set-Content artifacts/release/release-notes.md -Encoding utf8NoBOM
+          $assets = @($env:DELIVERY_ZIP, $env:RELEASE_MSIX, $env:RELEASE_CER, 'artifacts/release/SHA256SUMS.txt')
+          gh release view $env:RELEASE_TAG --json tagName 2>$null | Out-Null
+          if ($LASTEXITCODE -eq 0) {
+            gh release edit $env:RELEASE_TAG --title "FluentAria v$env:RELEASE_VERSION" --notes-file artifacts/release/release-notes.md
+          } else {
+            gh release create $env:RELEASE_TAG --target $env:GITHUB_SHA --title "FluentAria v$env:RELEASE_VERSION" --notes-file artifacts/release/release-notes.md
+          }
+          if ($LASTEXITCODE -ne 0) { throw "GitHub Release create/update failed ($LASTEXITCODE)." }
+          gh release upload $env:RELEASE_TAG @assets --clobber
+          if ($LASTEXITCODE -ne 0) { throw "GitHub Release upload failed ($LASTEXITCODE)." }
+
+      - name: Upload build logs on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: FluentAria-build-logs-${{ github.run_number }}-${{ github.run_attempt }}
+          path: |
+            artifacts/release/*.log
+            artifacts/release/*.binlog
+            artifacts/release/*.command.json
+            artifacts/release/build-result.json
+          if-no-files-found: ignore
+          retention-days: 14

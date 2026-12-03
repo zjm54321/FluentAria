@@ -15,6 +15,9 @@ namespace FluentAria.App.Views;
 public sealed partial class Aria2SettingsPage : Page
 {
     private Aria2SettingsSection _section = Aria2SettingsSection.Basic;
+    private readonly Dictionary<string, Action<string>> _controlUpdaters = new(StringComparer.Ordinal);
+    private Aria2SettingsSection? _builtSection;
+    private ToggleSwitch? _fallbackRpcPortToggle;
     private bool _suppressUiEvents;
     private bool _suppressNavSelection;
 
@@ -60,7 +63,31 @@ public sealed partial class Aria2SettingsPage : Page
 
     private void OnOptionsReloaded(object? sender, EventArgs e)
     {
-        DispatcherQueue.TryEnqueue(() => BuildSectionUi(_section));
+        DispatcherQueue.TryEnqueue(() =>
+        {
+            if (_builtSection == _section && _controlUpdaters.Count > 0) UpdateControlsInPlace();
+            else if (_builtSection != _section) BuildSectionUi(_section);
+        });
+    }
+
+    private void UpdateControlsInPlace()
+    {
+        _suppressUiEvents = true;
+        try
+        {
+            foreach (var desc in Aria2SettingsViewModel.GetDescriptors(_section))
+            {
+                if (_controlUpdaters.TryGetValue(desc.Key, out var update))
+                    update(ViewModel.GetValue(desc.Key, desc.DefaultValue));
+            }
+
+            if (_fallbackRpcPortToggle is not null && _fallbackRpcPortToggle.IsOn != ViewModel.AutoFallbackRpcPort)
+                _fallbackRpcPortToggle.IsOn = ViewModel.AutoFallbackRpcPort;
+        }
+        finally
+        {
+            _suppressUiEvents = false;
+        }
     }
 
     private void OnCategorySelectionChanged(NavigationView sender, NavigationViewSelectionChangedEventArgs args)
@@ -105,12 +132,20 @@ public sealed partial class Aria2SettingsPage : Page
     private void BuildSectionUi(Aria2SettingsSection section)
     {
         if (CardsHost is null) return;
+        if (_builtSection == section)
+        {
+            UpdateControlsInPlace();
+            return;
+        }
+
         _suppressUiEvents = true;
         try
         {
             SectionTitleText.Text = Aria2SettingsViewModel.GetSectionTitle(section);
             SectionSubtitleText.Text = Aria2SettingsViewModel.GetSectionDescription(section);
             CardsHost.Children.Clear();
+            _controlUpdaters.Clear();
+            _fallbackRpcPortToggle = null;
 
             var descriptors = Aria2SettingsViewModel.GetDescriptors(section);
             foreach (var desc in descriptors)
@@ -121,6 +156,7 @@ public sealed partial class Aria2SettingsPage : Page
             if (section == Aria2SettingsSection.Rpc)
             {
                 var fallbackToggle = new ToggleSwitch { IsOn = ViewModel.AutoFallbackRpcPort };
+                _fallbackRpcPortToggle = fallbackToggle;
                 fallbackToggle.Toggled += (_, _) =>
                 {
                     if (!_suppressUiEvents) ViewModel.AutoFallbackRpcPort = fallbackToggle.IsOn;
@@ -131,6 +167,8 @@ public sealed partial class Aria2SettingsPage : Page
                     "首选端口已被占用时自动选择 16800-16899 可用端口（修改后将重启引擎）",
                     fallbackToggle));
             }
+
+            _builtSection = section;
         }
         finally
         {
@@ -159,6 +197,10 @@ public sealed partial class Aria2SettingsPage : Page
             {
                 if (!_suppressUiEvents) ViewModel.SetValue(desc.Key, box.Text);
             };
+            _controlUpdaters[desc.Key] = value =>
+            {
+                if (box.Text != value) box.Text = value;
+            };
             return SettingsCardHelper.Expander(
                 glyph,
                 desc.Label,
@@ -178,6 +220,10 @@ public sealed partial class Aria2SettingsPage : Page
             {
                 if (!_suppressUiEvents) ViewModel.SetValue(desc.Key, tb.Text);
             };
+            _controlUpdaters[desc.Key] = value =>
+            {
+                if (tb.Text != value) tb.Text = value;
+            };
 
             var browseBtn = new Button { Content = "浏览" };
             browseBtn.Click += async (_, _) =>
@@ -190,7 +236,7 @@ public sealed partial class Aria2SettingsPage : Page
                 var folder = await picker.PickSingleFolderAsync();
                 if (folder is not null)
                 {
-                    tb.Text = folder.Path;
+                    if (tb.Text != folder.Path) tb.Text = folder.Path;
                     ViewModel.SetValue(desc.Key, folder.Path);
                 }
             };
@@ -213,6 +259,11 @@ public sealed partial class Aria2SettingsPage : Page
             {
                 if (!_suppressUiEvents) ViewModel.SetValue(desc.Key, toggle.IsOn ? "true" : "false");
             };
+            _controlUpdaters[desc.Key] = value =>
+            {
+                var isOn = value.Equals("true", StringComparison.OrdinalIgnoreCase);
+                if (toggle.IsOn != isOn) toggle.IsOn = isOn;
+            };
             return SettingsCardHelper.Card(glyph, desc.Label, desc.Description, toggle);
         }
 
@@ -227,12 +278,18 @@ public sealed partial class Aria2SettingsPage : Page
                 if (!_suppressUiEvents && combo.SelectedItem is string s)
                     ViewModel.SetValue(desc.Key, s);
             };
+            _controlUpdaters[desc.Key] = value =>
+            {
+                var selected = desc.Choices.FirstOrDefault(c => c.Equals(value, StringComparison.OrdinalIgnoreCase))
+                    ?? desc.Choices[0];
+                if (!Equals(combo.SelectedItem, selected)) combo.SelectedItem = selected;
+            };
             return SettingsCardHelper.Card(glyph, desc.Label, desc.Description, combo);
         }
 
         if (desc.Kind == Aria2OptionKind.Number)
         {
-            double parsed = double.TryParse(currentVal, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
+            double ParseValue(string value) => double.TryParse(value, NumberStyles.Float, CultureInfo.InvariantCulture, out var d)
                 ? Math.Clamp(d, desc.Min, desc.Max)
                 : Math.Clamp(double.TryParse(desc.DefaultValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var dd) ? dd : desc.Min, desc.Min, desc.Max);
 
@@ -240,7 +297,7 @@ public sealed partial class Aria2SettingsPage : Page
             {
                 Minimum = desc.Min,
                 Maximum = desc.Max,
-                Value = parsed,
+                Value = ParseValue(currentVal),
                 SpinButtonPlacementMode = NumberBoxSpinButtonPlacementMode.Compact,
                 IsEnabled = !desc.IsReadOnly
             });
@@ -251,6 +308,11 @@ public sealed partial class Aria2SettingsPage : Page
                     var clamped = Math.Clamp(Math.Round(args.NewValue), desc.Min, desc.Max);
                     ViewModel.SetValue(desc.Key, ((long)clamped).ToString(CultureInfo.InvariantCulture));
                 }
+            };
+            _controlUpdaters[desc.Key] = value =>
+            {
+                var parsed = ParseValue(value);
+                if (!num.Value.Equals(parsed)) num.Value = parsed;
             };
             return SettingsCardHelper.Card(glyph, desc.Label, desc.Description, num);
         }
@@ -264,6 +326,10 @@ public sealed partial class Aria2SettingsPage : Page
         textBox.TextChanged += (_, _) =>
         {
             if (!_suppressUiEvents) ViewModel.SetValue(desc.Key, textBox.Text);
+        };
+        _controlUpdaters[desc.Key] = value =>
+        {
+            if (textBox.Text != value) textBox.Text = value;
         };
         return SettingsCardHelper.Card(glyph, desc.Label, desc.Description, textBox);
     }

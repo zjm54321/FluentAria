@@ -5,6 +5,12 @@
     <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion>
     <RootNamespace>FluentAria.App</RootNamespace>
     <AssemblyName>FluentAria</AssemblyName>
+    <ProjectName>$(AssemblyName)</ProjectName>
+    <Version>1.2612.1.0</Version>
+    <AssemblyVersion>1.2612.1.0</AssemblyVersion>
+    <FileVersion>1.2612.1.0</FileVersion>
+    <InformationalVersion>$(FileVersion)</InformationalVersion>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\AppIcon\app.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>
@@ -12,10 +18,10 @@
     <RuntimeIdentifier Condition="'$(Platform)' == 'ARM64'">win-arm64</RuntimeIdentifier>
     <RuntimeIdentifier Condition="'$(Platform)' != 'ARM64'">win-x64</RuntimeIdentifier>
     <UseWinUI>true</UseWinUI>
-    <WindowsPackageType>None</WindowsPackageType>
-    <WindowsAppSDKSelfContained Condition="'$(FluentAriaSelfContained)' == 'true'">true</WindowsAppSDKSelfContained>
-    <WindowsAppSDKSelfContained Condition="'$(FluentAriaSelfContained)' != 'true'">false</WindowsAppSDKSelfContained>
     <EnableMsixTooling>true</EnableMsixTooling>
+    <GenerateAppxPackageOnBuild>false</GenerateAppxPackageOnBuild>
+    <AppxPackageSigningEnabled>false</AppxPackageSigningEnabled>
+    <PublishProfile>win-$(Platform).pubxml</PublishProfile>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <DefaultLanguage>zh-CN</DefaultLanguage>
     <ServerGarbageCollection>false</ServerGarbageCollection>

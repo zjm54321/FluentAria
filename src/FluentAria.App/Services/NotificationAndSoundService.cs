@@ -26,7 +26,8 @@ public sealed class NotificationAndSoundService : INotificationAndSoundService
             if (!AppNotificationManager.IsSupported()) return;
             AppNotificationManager.Default.NotificationInvoked += OnNotificationInvoked;
             _subscribed = true;
-            AppNotificationManager.Default.Register("FluentAria",
+            if (HasPackageIdentity()) AppNotificationManager.Default.Register();
+            else AppNotificationManager.Default.Register("FluentAria",
                 new Uri(Path.Combine(AppContext.BaseDirectory, "Assets", "AppIcon", "app-48.png")));
             _registered = true;
         }
@@ -39,6 +40,12 @@ public sealed class NotificationAndSoundService : INotificationAndSoundService
                 _subscribed = false;
             }
         }
+    }
+
+    private static bool HasPackageIdentity()
+    {
+        try { _ = Windows.ApplicationModel.Package.Current.Id; return true; }
+        catch { return false; }
     }
 
     private void OnNotificationInvoked(AppNotificationManager sender, AppNotificationActivatedEventArgs args)

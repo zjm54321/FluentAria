@@ -1,3 +1,4 @@
+$ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Drawing
 
 $root = Split-Path -Parent $PSScriptRoot
@@ -116,6 +117,27 @@ function Resize-IconBitmap {
     return $dst
 }
 
+function New-CenteredIconBitmap {
+    param([System.Drawing.Bitmap]$Master, [int]$Width, [int]$Height, [double]$IconHeightRatio)
+    $dst = [System.Drawing.Bitmap]::new($Width, $Height, [System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+    $g = [System.Drawing.Graphics]::FromImage($dst)
+    try {
+        $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+        $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+        $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+        $g.CompositingQuality = [System.Drawing.Drawing2D.CompositingQuality]::HighQuality
+        $g.Clear([System.Drawing.Color]::Transparent)
+        $size = [int][Math]::Round($Height * $IconHeightRatio)
+        $x = [int][Math]::Round(($Width - $size) / 2.0)
+        $y = [int][Math]::Round(($Height - $size) / 2.0)
+        $g.DrawImage($Master, $x, $y, $size, $size)
+    }
+    finally {
+        $g.Dispose()
+    }
+    return $dst
+}
+
 $master = New-MasterIcon
 try {
     $b48 = Resize-IconBitmap -Master $master -Size 48
@@ -125,6 +147,47 @@ try {
     $b256 = Resize-IconBitmap -Master $master -Size 256
     $b256.Save((Join-Path $iconDir 'app-256.png'), [System.Drawing.Imaging.ImageFormat]::Png)
     $b256.Dispose()
+
+    $squareAssets = [ordered]@{
+        'StoreLogo.png' = 50
+        'StoreLogo.scale-200.png' = 100
+        'Square44x44Logo.png' = 44
+        'Square44x44Logo.scale-200.png' = 88
+        'Square44x44Logo.targetsize-24_altform-unplated.png' = 24
+        'Square44x44Logo.targetsize-48_altform-unplated.png' = 48
+        'Square44x44Logo.targetsize-256_altform-unplated.png' = 256
+        'Square150x150Logo.png' = 150
+        'Square150x150Logo.scale-200.png' = 300
+        'SmallTile.png' = 71
+        'SmallTile.scale-200.png' = 142
+        'LargeTile.png' = 310
+        'LargeTile.scale-200.png' = 620
+    }
+    foreach ($asset in $squareAssets.GetEnumerator()) {
+        $bitmap = Resize-IconBitmap -Master $master -Size $asset.Value
+        try {
+            $bitmap.Save((Join-Path $iconDir $asset.Key), [System.Drawing.Imaging.ImageFormat]::Png)
+        }
+        finally {
+            $bitmap.Dispose()
+        }
+    }
+
+    $wideAssets = @(
+        @{ Name = 'Wide310x150Logo.png'; Width = 310; Height = 150; Ratio = 0.60 }
+        @{ Name = 'Wide310x150Logo.scale-200.png'; Width = 620; Height = 300; Ratio = 0.60 }
+        @{ Name = 'SplashScreen.png'; Width = 620; Height = 300; Ratio = 0.45 }
+        @{ Name = 'SplashScreen.scale-200.png'; Width = 1240; Height = 600; Ratio = 0.45 }
+    )
+    foreach ($asset in $wideAssets) {
+        $bitmap = New-CenteredIconBitmap -Master $master -Width $asset.Width -Height $asset.Height -IconHeightRatio $asset.Ratio
+        try {
+            $bitmap.Save((Join-Path $iconDir $asset.Name), [System.Drawing.Imaging.ImageFormat]::Png)
+        }
+        finally {
+            $bitmap.Dispose()
+        }
+    }
 
     $sizes = @(16, 20, 24, 32, 48, 256)
     $entries = [System.Collections.Generic.List[object]]::new()
@@ -157,4 +220,4 @@ finally {
     $master.Dispose()
 }
 
-Write-Host "Generated polished Windows 11 Fluent app.ico, app-48.png, app-256.png"
+Write-Host "Generated polished Windows 11 Fluent app.ico, app-48.png, app-256.png and all MSIX visual assets in $iconDir"

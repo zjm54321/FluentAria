@@ -100,8 +100,10 @@ internal static class SettingsCardHelper
 
     internal static void SetNote(TextBlock note, string? text)
     {
-        note.Text = text ?? string.Empty;
-        note.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
+        var value = text ?? string.Empty;
+        if (!string.Equals(note.Text, value, StringComparison.Ordinal)) note.Text = value;
+        var visibility = string.IsNullOrEmpty(value) ? Visibility.Collapsed : Visibility.Visible;
+        if (note.Visibility != visibility) note.Visibility = visibility;
     }
 
     /// <summary>可展开卡片：标题行仅放置单个主控件，其余操作放入 <paramref name="rows"/>。</summary>

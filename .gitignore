@@ -1,6 +1,7 @@
 .vs/
 _build/
 artifacts/
+.nuget-clean/
 **/bin/
 **/obj/
 *.user
@@ -9,3 +10,8 @@ artifacts/
 *.wixpdb
 *.appx
 *.msix
+*.msixbundle
+*.msixupload
+*.pfx
+*.cer
+*.snk

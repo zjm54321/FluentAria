@@ -19,6 +19,8 @@ public sealed class AppThemeService : IAppThemeService, IDisposable
     private Brush? _previousRootBackground;
     private readonly SolidColorBrush _fallbackBackground = new();
     private bool _usesFallbackBackground;
+    private bool _hasAppliedOnce;
+    private bool? _lastCaptionDark;
     private bool _disposed;
 
     public ThemePreference CurrentTheme { get; private set; } = ThemePreference.Default;
@@ -34,6 +36,7 @@ public sealed class AppThemeService : IAppThemeService, IDisposable
         _window = window;
         _rootElement = rootElement;
         _dispatcher = window.DispatcherQueue;
+        _lastCaptionDark = null;
         _uiSettings.ColorValuesChanged += OnColorValuesChanged;
         rootElement.ActualThemeChanged += OnActualThemeChanged;
         ApplyCurrentTheme();
@@ -42,12 +45,17 @@ public sealed class AppThemeService : IAppThemeService, IDisposable
     public void ApplyTheme(ThemePreference theme, bool reduceMotion)
     {
         if (_disposed) return;
+        if (_hasAppliedOnce && CurrentTheme == theme && ReduceMotion == reduceMotion) return;
         CurrentTheme = theme;
         ReduceMotion = reduceMotion;
         Dispatch(ApplyCurrentTheme);
     }
 
-    private void OnColorValuesChanged(UISettings sender, object args) => Dispatch(ApplyCurrentTheme);
+    private void OnColorValuesChanged(UISettings sender, object args) => Dispatch(() =>
+    {
+        _lastCaptionDark = null;
+        ApplyCurrentTheme();
+    });
 
     private void OnActualThemeChanged(FrameworkElement sender, object args)
     {
@@ -59,12 +67,14 @@ public sealed class AppThemeService : IAppThemeService, IDisposable
     private void ApplyCurrentTheme()
     {
         if (_disposed || _window is null || _rootElement is null) return;
-        _rootElement.RequestedTheme = CurrentTheme switch
+        _hasAppliedOnce = true;
+        var targetTheme = CurrentTheme switch
         {
             ThemePreference.Light => ElementTheme.Light,
             ThemePreference.Dark => ElementTheme.Dark,
             _ => ElementTheme.Default
         };
+        if (_rootElement.RequestedTheme != targetTheme) _rootElement.RequestedTheme = targetTheme;
 
         ApplySystemBackdrop();
 
@@ -138,6 +148,7 @@ public sealed class AppThemeService : IAppThemeService, IDisposable
             || !Microsoft.UI.Windowing.AppWindowTitleBar.IsCustomizationSupported()) return;
 
         bool dark = IsDarkTheme();
+        if (_lastCaptionDark == dark) return;
         var titleBar = _window.AppWindow.TitleBar;
         titleBar.ButtonForegroundColor = dark ? Microsoft.UI.Colors.White : Microsoft.UI.Colors.Black;
         titleBar.ButtonHoverForegroundColor = titleBar.ButtonForegroundColor;
@@ -150,6 +161,7 @@ public sealed class AppThemeService : IAppThemeService, IDisposable
             ? Color.FromArgb(20, 255, 255, 255) : Color.FromArgb(16, 0, 0, 0);
         titleBar.ButtonPressedBackgroundColor = dark
             ? Color.FromArgb(16, 255, 255, 255) : Color.FromArgb(12, 0, 0, 0);
+        _lastCaptionDark = dark;
     }
 
     private void Dispatch(Action action)

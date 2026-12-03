@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using FluentAria.App.Contracts;
 using FluentAria.App.Services;
+using FluentAria.Core.Contracts;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Windows.AppLifecycle;
 using Windows.ApplicationModel.Activation;
@@ -88,6 +89,9 @@ public partial class App
                 if (arguments.Count == 0 && coldStart) arguments = Environment.GetCommandLineArgs().Skip(1).ToArray();
                 minimized = arguments.Any(value => value.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
                 candidates = arguments.Where(value => !value.Equals("--minimized", StringComparison.OrdinalIgnoreCase));
+                break;
+            case ExtendedActivationKind.StartupTask:
+                minimized = Services.GetRequiredService<ISettingsStore>().Current.StartMinimized;
                 break;
             case ExtendedActivationKind.File:
                 if (activation.Data is IFileActivatedEventArgs files)
