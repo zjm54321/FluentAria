@@ -75,11 +75,8 @@ public sealed partial class TaskItemViewModel : ObservableObject
         Status = item.Status;
         IsActiveTask = item.Status == DownloadTaskStatus.Active;
         IsStoppedTask = item.Status is DownloadTaskStatus.Complete or DownloadTaskStatus.Error or DownloadTaskStatus.Removed;
-        IsBitTorrent = item.Bittorrent is not null || !string.IsNullOrWhiteSpace(item.InfoHash);
-        IsSeeding = item.Status == DownloadTaskStatus.Active
-            && IsBitTorrent
-            && item.TotalLength > 0
-            && item.CompletedLength >= item.TotalLength;
+        IsBitTorrent = item.IsBitTorrent;
+        IsSeeding = item.IsSeeding;
 
         (StatusLabel, StatusTone) = item.Status switch
         {

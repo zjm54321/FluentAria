@@ -188,7 +188,7 @@ public sealed partial class AppSettingsViewModel : ObservableObject
         }
         else
         {
-            KeepAwakeStatusNote = "已开启：有下载或排队任务时将自动阻止电脑休眠。";
+            KeepAwakeStatusNote = "已开启：仅在下载或排队时自动阻止电脑休眠；纯做种和已暂停任务不会阻止系统睡眠。";
         }
     }
 
@@ -321,7 +321,7 @@ public sealed partial class AppSettingsViewModel : ObservableObject
     {
         if (_loading) return;
         _settingsStore.Current.PreventSleepWhileDownloading = value;
-        _powerService.UpdateDownloadActivity(Engine.ActiveCount, Engine.WaitingCount, value);
+        _powerService.UpdateDownloadActivity(Engine.DownloadingCount, Engine.QueuedWaitingCount, value);
         RefreshKeepAwakeStatusNote();
         _ = SaveSettingsSilentlyAsync();
     }

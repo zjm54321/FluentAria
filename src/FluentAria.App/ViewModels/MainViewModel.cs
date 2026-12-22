@@ -74,6 +74,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private readonly HashSet<string> _seenStoppedGids = new(StringComparer.Ordinal);
     private readonly HashSet<string> _completedSinceLaunchGids = new(StringComparer.Ordinal);
     private bool _hasSeededStoppedGids;
+    private int _downloadingCount;
+    private int _seedingCount;
+    private int _queuedWaitingCount;
 
     private readonly record struct ConnectionSnapshot(
         string Key,
@@ -318,7 +321,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         var interval = TimeSpan.FromHours(Math.Max(1, settings.EngineUpdateCheckIntervalHours));
         if (settings.LastEngineUpdateCheckUtc is not { } last || DateTimeOffset.UtcNow - last >= interval)
         {
-            _ = EngineStatus.CheckForScheduledUpdateAsync(settings.AutoInstallEngineUpdates, () => ActiveBadgeCount == 0);
+            _ = EngineStatus.CheckForScheduledUpdateAsync(settings.AutoInstallEngineUpdates, () => _downloadingCount == 0);
         }
     }
 
@@ -365,8 +368,6 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     private async Task PollOnceAsync(bool isVisible, CancellationToken token)
     {
         var stat = await _rpcClient.GetGlobalStatAsync(token);
-        _powerService.UpdateDownloadActivity(stat.NumActive, stat.NumWaiting, _settingsStore.Current.PreventSleepWhileDownloading);
-        _trayService.UpdateStatus(stat, _powerService.IsKeepingAwake);
 
         IReadOnlyList<Aria2TaskItem> activeItems = [];
         IReadOnlyList<Aria2TaskItem> waitingItems = [];
@@ -375,15 +376,22 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         if (isVisible)
         {
             activeItems = await _rpcClient.TellActiveAsync(token);
-            waitingItems = await _rpcClient.TellWaitingAsync(0, 200, token);
+            waitingItems = await _rpcClient.TellWaitingAsync(0, Math.Max(200, stat.NumWaiting), token);
             stoppedItems = await _rpcClient.TellStoppedAsync(0, 200, token);
         }
-        else if (stat.NumActive > 0)
+        else
         {
-            activeItems = await _rpcClient.TellActiveAsync(token);
+            if (stat.NumActive > 0)
+                activeItems = await _rpcClient.TellActiveAsync(token);
+            if (stat.NumWaiting > 0)
+                waitingItems = await _rpcClient.TellWaitingAsync(0, Math.Max(200, stat.NumWaiting), token);
         }
 
-        UpdateTaskbarProgress(stat, activeItems);
+        var activity = DownloadActivitySummary.From(activeItems, waitingItems);
+        _powerService.UpdateDownloadActivity(activity.DownloadingCount, activity.QueuedWaitingCount, _settingsStore.Current.PreventSleepWhileDownloading);
+        _trayService.UpdateStatus(stat, _powerService.IsKeepingAwake);
+
+        UpdateTaskbarProgress(activity, activeItems);
 
         if (_dispatcher is not null)
         {
@@ -396,10 +404,13 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                 ActiveBadgeCount = stat.NumActive;
                 WaitingBadgeCount = stat.NumWaiting;
                 StoppedBadgeCount = stat.NumStopped;
+                _downloadingCount = activity.DownloadingCount;
+                _seedingCount = activity.SeedingCount;
+                _queuedWaitingCount = activity.QueuedWaitingCount;
                 IsKeepingAwake = _powerService.IsKeepingAwake;
                 RefreshKeepAwakeDisplay();
 
-                EngineStatus.UpdateStats(stat, isVisible);
+                EngineStatus.UpdateStats(stat, activity, isVisible);
 
                 if (isVisible)
                 {
@@ -408,8 +419,8 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
                     UpdateSelectionCapabilities();
                 }
 
-                if (stat.NumActive == 0)
-                    _ = EngineStatus.TryInstallPendingUpdateAsync(stat.NumActive);
+                if (activity.DownloadingCount == 0)
+                    _ = EngineStatus.TryInstallPendingUpdateAsync(activity.DownloadingCount);
             });
         }
 
@@ -419,9 +430,9 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         }
     }
 
-    private void UpdateTaskbarProgress(Aria2GlobalStat stat, IReadOnlyList<Aria2TaskItem> activeItems)
+    private void UpdateTaskbarProgress(DownloadActivitySummary activity, IReadOnlyList<Aria2TaskItem> activeItems)
     {
-        if (stat.NumActive == 0)
+        if (activity.DownloadingCount == 0)
         {
             _taskbarService.UpdateProgress(TaskbarProgressState.None, 0, 0);
             return;
@@ -431,6 +442,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         ulong completed = 0;
         foreach (var item in activeItems)
         {
+            if (item.Status != DownloadTaskStatus.Active || item.IsSeeding) continue;
             if (item.TotalLength > 0)
             {
                 total += (ulong)item.TotalLength;
@@ -982,12 +994,17 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
         else if (_powerService.IsKeepingAwake)
         {
             KeepAwakeStatusText = "阻止休眠中";
-            KeepAwakeTooltip = $"正在阻止系统休眠（{ActiveBadgeCount} 个下载中 · {WaitingBadgeCount} 个排队）\n点击前往设置";
+            KeepAwakeTooltip = $"正在阻止系统休眠（{_downloadingCount} 个下载中 · {_queuedWaitingCount} 个排队）\n点击前往设置";
+        }
+        else if (_seedingCount > 0)
+        {
+            KeepAwakeStatusText = "下载时阻止休眠";
+            KeepAwakeTooltip = $"已开启下载期间阻止电脑休眠（当前仅 {_seedingCount} 个任务做种中，不阻止系统休眠）\n点击前往设置";
         }
         else
         {
             KeepAwakeStatusText = "下载时阻止休眠";
-            KeepAwakeTooltip = "已开启下载期间阻止电脑休眠（当前无活动或排队任务，系统可正常休眠）\n点击前往设置";
+            KeepAwakeTooltip = "已开启下载期间阻止电脑休眠（当前无下载或排队任务，系统可正常休眠）\n点击前往设置";
         }
     }
 
@@ -1254,7 +1271,7 @@ public sealed partial class MainViewModel : ObservableObject, IDisposable
     {
         var settings = _settingsStore.Current;
         settings.PreventSleepWhileDownloading = !settings.PreventSleepWhileDownloading;
-        _powerService.UpdateDownloadActivity(ActiveBadgeCount, WaitingBadgeCount, settings.PreventSleepWhileDownloading);
+        _powerService.UpdateDownloadActivity(_downloadingCount, _queuedWaitingCount, settings.PreventSleepWhileDownloading);
         IsKeepingAwake = _powerService.IsKeepingAwake;
         RefreshKeepAwakeDisplay();
         _ = _settingsStore.SaveAsync(settings);

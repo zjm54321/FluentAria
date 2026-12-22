@@ -37,8 +37,14 @@ public sealed record Aria2TaskItem(
     Aria2BittorrentInfo? Bittorrent,
     IReadOnlyList<Aria2FileInfo> Files,
     IReadOnlyList<string> FollowedBy,
-    string? BelongsTo)
+    string? BelongsTo,
+    bool Seeder = false)
 {
+    public bool IsBitTorrent => Bittorrent is not null || !string.IsNullOrWhiteSpace(InfoHash);
+
+    public bool IsSeeding => Status == DownloadTaskStatus.Active && (
+        Seeder || (IsBitTorrent && TotalLength > 0 && CompletedLength >= TotalLength));
+
     public string Title
     {
         get
@@ -155,3 +161,28 @@ public sealed record EngineStatus(
     string? Message);
 
 public sealed record Aria2TaskEventArgs(Aria2TaskEventType EventType, string Gid);
+
+public readonly record struct DownloadActivitySummary(int DownloadingCount, int SeedingCount, int QueuedWaitingCount)
+{
+    public static DownloadActivitySummary From(
+        IReadOnlyList<Aria2TaskItem> activeItems,
+        IReadOnlyList<Aria2TaskItem> waitingItems)
+    {
+        var downloadingCount = 0;
+        var seedingCount = 0;
+        for (var i = 0; i < activeItems.Count; i++)
+        {
+            if (activeItems[i].IsSeeding) seedingCount++;
+            else if (activeItems[i].Status == DownloadTaskStatus.Active) downloadingCount++;
+        }
+
+        var queuedWaitingCount = 0;
+        for (var i = 0; i < waitingItems.Count; i++)
+        {
+            if (waitingItems[i].Status == DownloadTaskStatus.Waiting)
+                queuedWaitingCount++;
+        }
+
+        return new(downloadingCount, seedingCount, queuedWaitingCount);
+    }
+}

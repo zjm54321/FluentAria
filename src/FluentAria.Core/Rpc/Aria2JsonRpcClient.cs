@@ -191,7 +191,8 @@ public sealed class Aria2JsonRpcClient : IAria2RpcClient
             Number(value, "downloadSpeed"), Number(value, "uploadSpeed"), (int)Number(value, "connections"), (int)Number(value, "numSeeders"),
             Number(value, "pieceLength"), (int)Number(value, "numPieces"), OptionalText(value, "bitfield"), OptionalText(value, "infoHash"),
             OptionalText(value, "dir"), OptionalText(value, "errorCode"), OptionalText(value, "errorMessage"), bittorrent,
-            Array(value, "files").Select(ParseFile).ToArray(), Strings(value, "followedBy"), OptionalText(value, "belongsTo"));
+            Array(value, "files").Select(ParseFile).ToArray(), Strings(value, "followedBy"), OptionalText(value, "belongsTo"),
+            Boolean(value, "seeder"));
     }
 
     private static Aria2FileInfo ParseFile(JsonElement value) => new((int)Number(value, "index"), Text(value, "path"),

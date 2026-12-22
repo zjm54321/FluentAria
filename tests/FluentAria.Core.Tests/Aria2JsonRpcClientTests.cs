@@ -193,6 +193,39 @@ public sealed class Aria2JsonRpcClientTests
         Assert.Equal("https://example.test/file", Assert.Single(file.Uris).Uri);
     }
 
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    [InlineData(null, false)]
+    public async Task ParsesSeederStringsAndMissingFieldForPartialBitTorrentTasks(string? seeder, bool expectedSeeder)
+    {
+        var response = new Dictionary<string, string>
+        {
+            ["gid"] = "gid",
+            ["status"] = "active",
+            ["totalLength"] = "1000",
+            ["completedLength"] = "250",
+            ["infoHash"] = "0123456789abcdef0123456789abcdef01234567"
+        };
+        if (seeder is not null) response["seeder"] = seeder;
+        await using var server = new RpcServer(taskResult: JsonSerializer.SerializeToElement(response));
+        await using var client = new Aria2JsonRpcClient();
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+        await client.ConnectAsync(server.Port, "", timeout.Token);
+        var activeTask = Assert.Single(await client.TellActiveAsync(timeout.Token));
+        var statusTask = await client.TellStatusAsync("gid", timeout.Token);
+        foreach (var task in new[] { activeTask, statusTask })
+        {
+            Assert.Equal(DownloadTaskStatus.Active, task.Status);
+            Assert.True(task.IsBitTorrent);
+            Assert.Equal(1000, task.TotalLength);
+            Assert.Equal(250, task.CompletedLength);
+            Assert.True(task.CompletedLength < task.TotalLength);
+            Assert.Equal(expectedSeeder, task.Seeder);
+            Assert.Equal(expectedSeeder, task.IsSeeding);
+        }
+    }
+
     [Fact]
     public async Task ParsesOptionalPriorityFromGetFiles()
     {
@@ -231,10 +264,11 @@ public sealed class Aria2JsonRpcClientTests
         private readonly Task _serverTask;
         private readonly string _notification;
         private readonly bool _positionAsString;
+        private readonly JsonElement? _taskResult;
         public int Port { get; }
         public ConcurrentQueue<JsonElement> Requests { get; } = new();
 
-        public RpcServer(string notification = "aria2.onDownloadComplete", bool positionAsString = false)
+        public RpcServer(string notification = "aria2.onDownloadComplete", bool positionAsString = false, JsonElement? taskResult = null)
         {
             var probe = new TcpListener(IPAddress.Loopback, 0);
             probe.Start();
@@ -242,6 +276,7 @@ public sealed class Aria2JsonRpcClientTests
             probe.Stop();
             _notification = notification;
             _positionAsString = positionAsString;
+            _taskResult = taskResult;
             _listener.Prefixes.Add($"http://127.0.0.1:{Port}/");
             _listener.Start();
             _serverTask = ServeAsync();
@@ -272,7 +307,8 @@ public sealed class Aria2JsonRpcClientTests
                     object result = method switch
                     {
                         "aria2.getVersion" => new { version = "1.2.3", product = "aria2-next", rpcVersion = "2", enabledFeatures = new[] { "BitTorrent", "HTTPS" } },
-                        "aria2.tellStatus" => JsonSerializer.Deserialize<JsonElement>("""
+                        "aria2.tellActive" => _taskResult is { } task ? new[] { task } : Array.Empty<JsonElement>(),
+                        "aria2.tellStatus" => _taskResult ?? JsonSerializer.Deserialize<JsonElement>("""
                             {"gid":"gid","status":"error","totalLength":"1000","completedLength":"250","errorCode":"3","errorMessage":"Not found","belongsTo":"parent","followedBy":["child"],
                              "bittorrent":{"info":{"name":"Torrent title"},"creationDate":"1700000000","announceList":[["https://tracker.test/announce"]]},
                               "files":[{"index":"1","path":"D:/file","length":"1000","completedLength":"250","selected":"true","priority":"high","uris":[{"uri":"https://example.test/file","status":"used"}]}]}

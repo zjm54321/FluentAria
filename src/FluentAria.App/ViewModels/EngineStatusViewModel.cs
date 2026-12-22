@@ -48,6 +48,8 @@ public sealed partial class EngineStatusViewModel : ObservableObject
     [ObservableProperty] private int _activeCount;
     [ObservableProperty] private int _waitingCount;
     [ObservableProperty] private int _stoppedCount;
+    public int DownloadingCount { get; private set; }
+    public int QueuedWaitingCount { get; private set; }
 
     [ObservableProperty] private bool _isCheckingUpdate;
     [ObservableProperty] private bool _isInstallingUpdate;
@@ -174,13 +176,15 @@ public sealed partial class EngineStatusViewModel : ObservableObject
         }
     }
 
-    public void UpdateStats(Aria2GlobalStat stat, bool updateChartVisuals)
+    public void UpdateStats(Aria2GlobalStat stat, DownloadActivitySummary activity, bool updateChartVisuals)
     {
         GlobalDownloadSpeedText = FormatHelpers.FormatSpeed(stat.DownloadSpeed);
         GlobalUploadSpeedText = FormatHelpers.FormatSpeed(stat.UploadSpeed);
         ActiveCount = stat.NumActive;
         WaitingCount = stat.NumWaiting;
         StoppedCount = stat.NumStopped;
+        DownloadingCount = activity.DownloadingCount;
+        QueuedWaitingCount = activity.QueuedWaitingCount;
 
         if (updateChartVisuals)
         {
@@ -346,8 +350,15 @@ public sealed partial class EngineStatusViewModel : ObservableObject
         try
         {
             // Startup badges may not yet reflect downloads restored from the engine session.
+            // Pure seeding tasks resume automatically from aria2.session and should not block engine updates.
             var stat = await _rpcClient.GetGlobalStatAsync();
-            return stat.NumActive == 0 && canInstallNow();
+            if (stat.NumActive > 0)
+            {
+                var active = await _rpcClient.TellActiveAsync();
+                if (active.Any(static item => item.Status == DownloadTaskStatus.Active && !item.IsSeeding))
+                    return false;
+            }
+            return canInstallNow();
         }
         catch
         {
